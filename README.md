@@ -1,0 +1,44 @@
+# ambac (ambac-py)
+
+AMBAC の物理 AI ツールキットの Python 側です。使う人が書くクラスの型は Geant4 にならっています。
+
+- 体の組み立て `BodyConstruction`、上限の登録 `LimitList`、基準の動き `MotionGenerator`
+- 刻み・試行・全体の終わりに呼ぶ処理 `StepAction` / `TrialAction` / `RunAction`
+- 実行の管理 `RunManager`（どのエンジンで回すかを選ぶ）
+
+重い計算（エンジンの中や 1 kHz で回る部分）は [ambac-cpp](../ambac-cpp)、センサーの受信や記録の道具は [ambac-rs](../ambac-rs) にあります。
+
+> 状態：M0（骨組み）。API は変わります。
+
+## 入れ方（開発中）
+
+```bash
+pip install -e ".[test]"
+pytest
+python examples/pendulum.py
+```
+
+追加の機能は extras で入れます：`fit`（iminuit）、`io`（uproot）、`mujoco`、`ml`（UC-AutoMaiL）、`native`（C++ の核）。
+
+## 使い方の形
+
+```python
+import ambac
+from ambac import units as u
+
+class Pendulum(ambac.BodyConstruction):
+    def construct(self):
+        return ambac.Body(name="pendulum", joints=[ambac.Joint("hinge", mass=0.2 * u.kg, length=1.0 * u.m)])
+
+class Limits(ambac.LimitList):
+    def construct_limits(self):
+        self.add(ambac.JointLimit("hinge", torque=2.0 * u.N * u.m, speed=10 * u.rad / u.s))
+
+run = ambac.RunManager(engine="dummy")
+run.set_user(Pendulum(), Limits(), ambac.MotionGenerator())
+result = run.beam_on(n_trials=1, duration=2.0 * u.s)
+```
+
+## ライセンス
+
+Apache-2.0。詳しくは [LICENSE](LICENSE) と [NOTICE](NOTICE)。

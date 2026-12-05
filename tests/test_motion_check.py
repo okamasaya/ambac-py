@@ -108,7 +108,7 @@ def test_maya_kit_builds_and_runs_without_maya(tmp_path):
     zipfile.ZipFile(z).extractall(tmp_path / "x")
     (kit,) = (tmp_path / "x").iterdir()
     for p in ("plug-ins/ambac_check.py", "scripts/ambac_py/motion_check.py", "examples/arm_config.json",
-              "README.md", "LICENSE"):
+              "README.md", "BETA_TEST.md", "LICENSE"):
         assert (kit / p).is_file(), p
     compile((kit / "plug-ins" / "ambac_check.py").read_text(encoding="utf-8"), "ambac_check.py", "exec")
     code = ("import ambac_py, numpy as np; from ambac_py.motion_check import check_motion;"

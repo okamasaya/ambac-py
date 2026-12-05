@@ -25,6 +25,7 @@ def build(out_dir: Path) -> Path:
         shutil.copytree(ROOT / "src" / "ambac_py", kit / "scripts" / "ambac_py",
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         shutil.copy(ROOT / "integrations" / "maya" / "README.md", kit / "README.md")
+        shutil.copy(ROOT / "integrations" / "maya" / "BETA_TEST.md", kit / "BETA_TEST.md")
         shutil.copy(ROOT / "LICENSE", kit / "LICENSE")
         shutil.copy(ROOT / "NOTICE", kit / "NOTICE")
         zpath = out_dir / f"{name}.zip"

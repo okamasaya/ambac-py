@@ -1,4 +1,4 @@
-# ambac-py（import 名 ambac_py、公開名は検討中）
+# ambac-py
 
 AMBAC の物理 AI ツールキットの Python 側です。使う人が書くクラスの型は Geant4 にならっています。
 

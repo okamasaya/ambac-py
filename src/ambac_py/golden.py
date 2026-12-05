@@ -1,7 +1,9 @@
 """Golden vectors (spec V3): reference inputs and outputs that every implementation must reproduce.
 
 The Python package is the reference. ``build()`` computes the cases from fixed inputs, ``write()`` stores
-them as ``spec/golden/<group>.json`` and ``compare()`` checks an implementation against a stored file.
+them as ``spec/golden/<group>.json`` and ``compare()`` evaluates the stored inputs (as read from the file) and
+checks the outputs. Engine-dependent quantities (M, h) are stored as inputs of the braking cases, so a
+platform whose sin / cos differ in the last bit still feeds the same numbers to them.
 The C++ and Rust ports read the same JSON files and must match within each case's tolerance.
 
 File format (spec v0.1):
@@ -114,10 +116,74 @@ def _bj(j):
             "stroke": j.stroke, "fuse": j.fuse, "wn": j.wn}
 
 
-# ---- groups ---------------------------------------------------------------------------------------
-def _units():
+# ---- evaluation: inputs -> outputs (C++ / Rust implement the same, reading "in" from the file) ----------
+def _joints_from(js):
+    return [BrakeJoint(**j) for j in js]
+
+
+def _ev_units(_):
     names = ["m", "cm", "mm", "km", "kg", "g", "s", "ms", "us", "minute", "rad", "deg", "N", "J", "W"]
-    return [{"id": "units", "func": "units", "in": {}, "out": {n: getattr(u, n) for n in names}, **TOL_ANALYTIC}]
+    return {n: getattr(u, n) for n in names}
+
+
+def _ev_l1(a):
+    r = l1_assess(_joints_from(a["joints"]), a["q"], a["v"], np.diag(np.asarray(a["M"], float)), a["h"], td=a["td"])
+    return {"dist": r.dist, "theta_m": r.theta_m, "reserve": r.reserve, "v_entry": r.v_entry, "cap": r.cap,
+            "layer": r.layer}
+
+
+def _ev_l2(a):
+    r = l2_allocate(_joints_from(a["joints"]), a["q"], a["v"], a["M"], a["h"], tc=a["tc"])
+    return {"tau": r.tau, "acc": r.acc, "stop_dist": r.stop_dist, "v_entry": r.v_entry, "layer": r.layer}
+
+
+def _ev_lookahead(a):
+    r = lookahead(_joints_from(a["joints"]), a["q"], a["v"], a["M"], a["h"], policy=a["policy"], td=a["td"],
+                  horizon=a["horizon"], dt=a["dt"], tc=a["tc"])
+    return {"pen_max": r.pen_max, "over": r.over}
+
+
+def _ev_dynamics(a):
+    M, h = _arm_dyn(a["q"], a["v"])
+    return {"M": M, "h": h}
+
+
+def _ev_trajectory(a):
+    e = DummyEngine(dt=a["dt"])
+    e.load(reference_arm(3))
+    e.reset({k: tuple(v) for k, v in a["initial"].items()})
+    e.apply(dict(zip(e.names, a["tau"])))
+    out = {"t": [], "q": [], "qd": []}
+    for n in a["steps"]:
+        s = e.step(n)
+        out["t"].append(s.t)
+        out["q"].append(s.q)
+        out["qd"].append(s.qd)
+    return out
+
+
+EVAL = {
+    "units": _ev_units,
+    "limits.omega_c": lambda a: {"value": lim.omega_c(a["I"], a["tau"], a["s"])},
+    "limits.theta_m": lambda a: {"value": lim.theta_m(a["w"], a["I"], a["tau"], a["td"])},
+    "limits.stop_reserve": lambda a: {"value": lim.stop_reserve(a["w"], a["distance"], a["I"], a["tau"], a["td"])},
+    "braking.distance_to_end": lambda a: {"value": distance_to_end(a["q"], a["v"], np.asarray(a["lo"], float),
+                                                                   np.asarray(a["hi"], float))},
+    "braking.braking_angle": lambda a: {"value": braking_angle(a["w"], np.asarray(a["I"], float),
+                                                               np.asarray(a["tau"], float), a["td"], a["wn"])},
+    "braking.l1_assess": _ev_l1,
+    "braking.per_joint_brake": lambda a: {"tau": per_joint_brake(_joints_from(a["joints"]), a["v"], a["M"], a["h"],
+                                                                 tc=a["tc"])},
+    "braking.l2_allocate": _ev_l2,
+    "braking.lookahead": _ev_lookahead,
+    "dummy.reference_arm3.dynamics": _ev_dynamics,
+    "dummy.reference_arm3.step": _ev_trajectory,
+}
+
+
+# ---- groups: the fixed inputs ---------------------------------------------------------------------
+def _units():
+    return [{"id": "units", "func": "units", "in": {}, **TOL_ANALYTIC}]
 
 
 def _limits():
@@ -125,83 +191,62 @@ def _limits():
     grid = [(0.05, 20.0, 0.35, 0.0), (0.12, 35.0, 0.20, 0.02), (0.8, 60.0, 0.10, 0.05), (0.01, 8.0, 0.5, 0.005)]
     for k, (I, tau, s, td) in enumerate(grid):
         w = 3.0 + 2.0 * k
-        cases.append({"id": f"omega_c/{k}", "func": "limits.omega_c", "in": {"I": I, "tau": tau, "s": s},
-                      "out": {"value": lim.omega_c(I, tau, s)}, **TOL_ANALYTIC})
-        cases.append({"id": f"theta_m/{k}", "func": "limits.theta_m", "in": {"w": w, "I": I, "tau": tau, "td": td},
-                      "out": {"value": lim.theta_m(w, I, tau, td)}, **TOL_ANALYTIC})
-        cases.append({"id": f"stop_reserve/{k}", "func": "limits.stop_reserve",
-                      "in": {"w": w, "distance": s, "I": I, "tau": tau, "td": td},
-                      "out": {"value": lim.stop_reserve(w, s, I, tau, td)}, **TOL_ANALYTIC})
+        cases += [{"id": f"omega_c/{k}", "func": "limits.omega_c", "in": {"I": I, "tau": tau, "s": s}, **TOL_ANALYTIC},
+                  {"id": f"theta_m/{k}", "func": "limits.theta_m", "in": {"w": w, "I": I, "tau": tau, "td": td},
+                   **TOL_ANALYTIC},
+                  {"id": f"stop_reserve/{k}", "func": "limits.stop_reserve",
+                   "in": {"w": w, "distance": s, "I": I, "tau": tau, "td": td}, **TOL_ANALYTIC}]
     return cases
 
 
 def _braking_scalar():
-    q = np.array([0.1, -1.2, 1.5, 0.0])
-    v = np.array([2.0, -3.0, -0.5, 0.0])
-    lo, hi = np.array([-1.5] * 4), np.array([1.6] * 4)
-    w = np.array([5.0, 10.0, 0.0, 20.0])
-    I = np.array([0.1, 0.05, 0.2, 0.01])
-    tau = np.array([20.0, 8.0, 30.0, 5.0])
-    wn = np.array([np.inf, 60.0, 30.0, 100.0])
     return [{"id": "distance_to_end", "func": "braking.distance_to_end",
-             "in": {"q": q, "v": v, "lo": lo, "hi": hi}, "out": {"value": distance_to_end(q, v, lo, hi)},
+             "in": {"q": [0.1, -1.2, 1.5, 0.0], "v": [2.0, -3.0, -0.5, 0.0], "lo": [-1.5] * 4, "hi": [1.6] * 4},
              **TOL_ANALYTIC},
             {"id": "braking_angle", "func": "braking.braking_angle",
-             "in": {"w": w, "I": I, "tau": tau, "td": 0.02, "wn": wn},
-             "out": {"value": braking_angle(w, I, tau, 0.02, wn)}, **TOL_ANALYTIC}]
+             "in": {"w": [5.0, 10.0, 0.0, 20.0], "I": [0.1, 0.05, 0.2, 0.01], "tau": [20.0, 8.0, 30.0, 5.0],
+                    "td": 0.02, "wn": [math.inf, 60.0, 30.0, 100.0]}, **TOL_ANALYTIC}]
 
 
 def _arm():
-    joints = _arm_joints()
-    js = [_bj(j) for j in joints]
+    js = [_bj(j) for j in _arm_joints()]
     cases = []
     for name, q, v in _arm_states():
-        M, h = _arm_dyn(q, v)
-        cases.append({"id": f"dummy_dynamics/{name}", "func": "dummy.reference_arm3.dynamics",
-                      "in": {"q": q, "v": v}, "out": {"M": M, "h": h}, **TOL_TRIG})
+        M, h = _arm_dyn(q, v)           # stored as inputs: the braking cases do not depend on the engine
         base = {"joints": js, "q": q, "v": v, "M": M, "h": h}
-        r1 = l1_assess(joints, q, v, np.diag(M), h, td=0.02)
-        cases.append({"id": f"l1_assess/{name}", "func": "braking.l1_assess", "in": {**base, "td": 0.02},
-                      "out": {"dist": r1.dist, "theta_m": r1.theta_m, "reserve": r1.reserve,
-                              "v_entry": r1.v_entry, "cap": r1.cap, "layer": r1.layer}, **TOL_TRIG})
-        cases.append({"id": f"per_joint_brake/{name}", "func": "braking.per_joint_brake", "in": {**base, "tc": 0.01},
-                      "out": {"tau": per_joint_brake(joints, v, M, h, tc=0.01)}, **TOL_TRIG})
-        r2 = l2_allocate(joints, q, v, M, h, tc=0.01)
-        cases.append({"id": f"l2_allocate/{name}", "func": "braking.l2_allocate", "in": {**base, "tc": 0.01},
-                      "out": {"tau": r2.tau, "acc": r2.acc, "stop_dist": r2.stop_dist, "v_entry": r2.v_entry,
-                              "layer": r2.layer}, **TOL_L2})
-        r3 = lookahead(joints, q, v, M, h, policy="per_joint", td=0.02, horizon=0.3, dt=1e-3, tc=0.01)
-        cases.append({"id": f"lookahead/{name}", "func": "braking.lookahead",
-                      "in": {**base, "policy": "per_joint", "td": 0.02, "horizon": 0.3, "dt": 1e-3, "tc": 0.01},
-                      "out": {"pen_max": r3.pen_max, "over": r3.over}, **TOL_LOOKAHEAD})
+        cases += [{"id": f"dummy_dynamics/{name}", "func": "dummy.reference_arm3.dynamics", "in": {"q": q, "v": v},
+                   **TOL_TRIG},
+                  {"id": f"l1_assess/{name}", "func": "braking.l1_assess", "in": {**base, "td": 0.02}, **TOL_TRIG},
+                  {"id": f"per_joint_brake/{name}", "func": "braking.per_joint_brake", "in": {**base, "tc": 0.01},
+                   **TOL_TRIG},
+                  {"id": f"l2_allocate/{name}", "func": "braking.l2_allocate", "in": {**base, "tc": 0.01}, **TOL_L2},
+                  {"id": f"lookahead/{name}", "func": "braking.lookahead",
+                   "in": {**base, "policy": "per_joint", "td": 0.02, "horizon": 0.3, "dt": 1e-3, "tc": 0.01},
+                   **TOL_LOOKAHEAD}]
     return cases
 
 
 def _trajectory():
-    e = DummyEngine(dt=1e-4)
-    e.load(reference_arm(3))
-    init = {"shoulder": (0.6, 0.0), "elbow": (0.3, 1.0), "wrist": (-0.2, 0.0)}
-    e.reset(init)
-    tau = [1.5, -0.5, 0.1]
-    e.apply(dict(zip(e.names, tau)))
-    out = {"t": [], "q": [], "qd": []}
-    for _ in range(5):
-        s = e.step(400)                 # 5 x 40 ms
-        out["t"].append(s.t)
-        out["q"].append(s.q)
-        out["qd"].append(s.qd)
+    init = {"shoulder": [0.6, 0.0], "elbow": [0.3, 1.0], "wrist": [-0.2, 0.0]}
     return [{"id": "dummy_trajectory", "func": "dummy.reference_arm3.step",
-             "in": {"dt": 1e-4, "initial": init, "tau": tau, "steps": [400] * 5, "integrator": "RK4"},
-             "out": out, **TOL_TRAJ}]
+             "in": {"dt": 1e-4, "initial": init, "tau": [1.5, -0.5, 0.1], "steps": [400] * 5, "integrator": "RK4"},
+             **TOL_TRAJ}]
 
 
 GROUPS = {"units": _units, "limits": _limits, "braking_scalar": _braking_scalar, "arm3": _arm,
           "dummy_trajectory": _trajectory}
 
 
+def _with_out(case):
+    """Fill in the outputs from the case's inputs as they are stored (after the JSON round trip)."""
+    c = _dec(_enc(case))
+    return {**c, "out": _enc(EVAL[c["func"]](c["in"]))}
+
+
 def build(group: str) -> dict:
+    cases = [_enc(_with_out(c)) for c in GROUPS[group]()]
     return {"spec": SPEC_VERSION, "group": group, "generator": f"ambac-py {__version__}", "units": "SI",
-            "cases": _enc(GROUPS[group]())}
+            "cases": [{k: c[k] for k in ("id", "func", "in", "out", "rtol", "atol")} for c in cases]}
 
 
 def write(directory) -> list:
@@ -210,7 +255,7 @@ def write(directory) -> list:
     paths = []
     for g in GROUPS:
         p = d / f"{g}.json"
-        p.write_text(json.dumps(build(g), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        p.write_text(json.dumps(build(g), indent=1, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
         paths.append(p)
     return paths
 
@@ -241,21 +286,22 @@ def _close(got, want, rtol, atol, where, bad):
 
 
 def compare(path) -> list:
-    """Recompute every case of a stored golden file with this package; return the mismatches (empty = pass)."""
+    """Evaluate every case of a stored golden file from its stored inputs; return the mismatches (empty = pass).
+
+    The inputs are taken from the file as they are (as a C++ or Rust port would), so a platform whose
+    sin / cos differ in the last bit still sees exactly the same M and h.
+    """
     stored = load(path)
-    fresh = _dec(build(stored["group"]))
     bad = []
     if stored["spec"] != SPEC_VERSION:
         bad.append(f"spec version {stored['spec']} != {SPEC_VERSION}")
-    want_ids = [c["id"] for c in stored["cases"]]
-    got = {c["id"]: c for c in fresh["cases"]}
     for c in stored["cases"]:
-        if c["id"] not in got:
-            bad.append(f"{c['id']}: missing")
+        if c["func"] not in EVAL:
+            bad.append(f"{c['id']}: unknown func {c['func']!r}")
             continue
-        _close(got[c["id"]]["in"], c["in"], 0.0, 0.0, f"{c['id']}.in", bad)
-        _close(got[c["id"]]["out"], c["out"], c["rtol"], c["atol"], f"{c['id']}.out", bad)
-    extra = set(got) - set(want_ids)
-    if extra:
-        bad.append(f"cases not in the stored file: {sorted(extra)}")
+        got = _dec(_enc(EVAL[c["func"]](c["in"])))
+        _close(got, c["out"], c["rtol"], c["atol"], f"{c['id']}.out", bad)
+    ids = [c["id"] for c in GROUPS.get(stored["group"], list)()]
+    if sorted(ids) != sorted(c["id"] for c in stored["cases"]):
+        bad.append("the stored cases differ from the generator's list (regenerate on purpose)")
     return bad

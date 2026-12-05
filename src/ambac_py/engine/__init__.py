@@ -7,11 +7,19 @@ from .dummy import DummyEngine
 _REGISTRY = {"dummy": DummyEngine}
 
 
+def _mujoco_engine():
+    from .mujoco import MujocoEngine   # imported only when asked for (mujoco is an optional extra)
+    return MujocoEngine
+
+
+_LAZY = {"mujoco": _mujoco_engine}
+
+
 def make(name: str, **kwargs) -> EngineAdapter:
     try:
-        cls = _REGISTRY[name]
+        cls = _REGISTRY[name] if name in _REGISTRY else _LAZY[name]()
     except KeyError:
-        raise ValueError(f"unknown engine {name!r}; available: {sorted(_REGISTRY)}") from None
+        raise ValueError(f"unknown engine {name!r}; available: {sorted(_REGISTRY) + sorted(_LAZY)}") from None
     return cls(**kwargs)
 
 

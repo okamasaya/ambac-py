@@ -8,7 +8,7 @@ AMBAC の物理 AI ツールキットの Python 側です。使う人が書く�
 
 重い計算（エンジンの中や 1 kHz で回る部分）は [ambac-cpp](https://github.com/okamasaya/ambac-cpp)、センサーの受信や記録の道具は [ambac-rs](https://github.com/okamasaya/ambac-rs) にあります。
 
-> 状態：M2（エンジンとのつなぎ方の約束事）。API は変わります。
+> 状態：M3（MuJoCo につなぐ）。API は変わります。
 
 ## いま入っている部品
 
@@ -36,6 +36,7 @@ AMBAC の物理 AI ツールキットの Python 側です。使う人が書く�
 
 - 単位は SI、ベクトルは `adapter.names`（体の関節の順）の numpy 配列。
 - `ambac_py.engine.contract.check_adapter` が、どのアダプターにも同じ適合試験をかけます（MuJoCo・Unity などは M3 以降でこれを通す）。
+- MuJoCo のアダプター `MujocoEngine`（`pip install "ambac-py[mujoco]"`）は適合試験を通り、同じ平面の腕でダミーと質量行列・偏りの力・動きが一致します（M のずれ 1e-10 以内）。MJCF のファイル・文字列、または平面の Body から MJCF を作って読みます。自前の MuJoCo のループには `MujocoEngine.attach(model, data, names)` でつなげます。
 - ダミーのエンジン `DummyEngine` は numpy だけで、平面の多関節の腕（関節ごとに `parent` と `link_length`）の運動方程式を閉じた形で解きます。つながった腕（むちの効果）をエンジンなしで試験できます。
 
 元のスクリプトと同じ入力で、出力がビット単位で一致することを simulation_AMBAC の `tools/ambac_m1_check.py` で確かめています。推定は UC-AutoMaiL を使うので `pip install "ambac-py[ml]"`、kinematic fit は scipy を使うので `"ambac-py[fit]"` で入れてください。

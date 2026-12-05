@@ -21,7 +21,7 @@ def reference_arm(n: int = 3) -> Body:
     spec = [("shoulder", 2.0, 0.30, 0.15), ("elbow", 1.2, 0.27, 0.13), ("wrist", 0.6, 0.20, 0.08),
             ("tip", 0.3, 0.10, 0.05)]
     joints = []
-    for k, (name, m, L, c) in enumerate(spec[:n]):
+    for name, m, L, c in spec[:n]:
         joints.append(Joint(name, mass=m, length=c, inertia=m * c * c + m * L * L / 12,
                             parent=joints[-1].name if joints else None, link_length=L))
     return Body("reference_arm", joints)

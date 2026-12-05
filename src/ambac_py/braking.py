@@ -43,6 +43,7 @@ _E = float(np.e)
 _S_REF = float(np.radians(20.0))   # stage 36: end-stop stroke
 _D_MIN = float(np.radians(2.0))   # 2 deg: closest distance used for the L2 weights
 _TOL = float(np.radians(1.0))     # 1 deg: "past the range end" in lookahead()
+COND_MAX = 1e8                    # spec 1.3 (provisional): above this condition number of M, L2 falls back
 
 
 @dataclass
@@ -181,13 +182,14 @@ class L2Result:
     layer: list
     cost: float             # weighted residual of the least squares
     weights: np.ndarray = field(repr=False, default=None)
+    fallback: str | None = None   # "ill_conditioned": M too ill-conditioned for L2, full per-joint braking used
 
     def absorbing(self):
         return [n for n, k in zip(self.names, self.layer) if k != "control"]
 
 
 def l2_allocate(joints, q, v, M, h=None, *, tc=0.01, a_des=None, d_min=_D_MIN,
-                weights=None, v_eps=1e-3):
+                weights=None, v_eps=1e-3, cond_max=COND_MAX):
     """L2: choose all braking torques at once with the coupled dynamics M qdd = tau - h.
 
     Minimises || W (M^-1 (tau - h) - a_des) ||^2 with tau within (-tau_neg, tau_pos).
@@ -199,6 +201,8 @@ def l2_allocate(joints, q, v, M, h=None, *, tc=0.01, a_des=None, d_min=_D_MIN,
     the solver uses them up to brake the others; on the arm + saber this drove the shoulder into gimbal lock
     and the run diverged (hard-end hits 6 -> 38). Equal weights did not diverge, hence the default.
     The joints whose resulting deceleration cannot stop them inside the range go to layers 2 and 3.
+    If the condition number of M exceeds cond_max (spec 1.3, provisional 1e8), M^-1 is not used: every
+    moving joint brakes at full torque on its own and the result says fallback="ill_conditioned".
     """
     from scipy.optimize import lsq_linear
 
@@ -219,13 +223,23 @@ def l2_allocate(joints, q, v, M, h=None, *, tc=0.01, a_des=None, d_min=_D_MIN,
         weights = 1.0 / np.maximum(dist, d_min)
         weights = weights / weights.max()
     weights = np.asarray(weights, float)
-    Minv = np.linalg.inv(M)
-    W = np.diag(weights)
-    A = W @ Minv
-    b = W @ (np.asarray(a_des, float) + Minv @ h)
-    sol = lsq_linear(A, b, bounds=(-tn, tp), method="bvls")
-    tau = sol.x
-    acc = Minv @ (tau - h)
+    fallback = None
+    if not np.linalg.cond(M) <= cond_max:               # also catches inf / nan from a singular M
+        # spec 1.3: do not trust M^-1; every moving joint brakes at full torque on its own (no M needed),
+        # still joints hold with h. Accelerations by least squares, only for the report.
+        fallback = "ill_conditioned"
+        tau = np.clip(np.where(np.abs(v) > v_eps, np.where(v > 0, -tn, tp), h), -tn, tp)
+        acc = np.linalg.lstsq(M, tau - h, rcond=None)[0]
+        A = np.zeros((len(q), len(q)))
+        b = np.zeros(len(q))
+    else:
+        Minv = np.linalg.inv(M)
+        W = np.diag(weights)
+        A = W @ Minv
+        b = W @ (np.asarray(a_des, float) + Minv @ h)
+        sol = lsq_linear(A, b, bounds=(-tn, tp), method="bvls")
+        tau = sol.x
+        acc = Minv @ (tau - h)
     w = np.abs(v)
     dec = -np.sign(v) * acc                             # > 0: decelerating
     moving = w > v_eps
@@ -239,8 +253,8 @@ def l2_allocate(joints, q, v, M, h=None, *, tc=0.01, a_des=None, d_min=_D_MIN,
     cap = np.array([2 * omega_c(Ii, ti, si) for Ii, ti, si in zip(I, tb, s)])
     res = np.where(stops_inside, 0.0, -1.0)
     layer = _layer(res, ve, cap, [j.fuse for j in joints])
-    cost = float(np.sum((A @ tau - b) ** 2))
-    return L2Result([j.name for j in joints], tau, acc, sd, dist, ve, cap, layer, cost, weights)
+    cost = float("nan") if fallback else float(np.sum((A @ tau - b) ** 2))
+    return L2Result([j.name for j in joints], tau, acc, sd, dist, ve, cap, layer, cost, weights, fallback)
 
 
 def per_joint_brake(joints, v, M, h=None, tc=0.01):

@@ -89,3 +89,18 @@ def test_braking_loop_settles():
         e.step(10)
         assert np.all(np.isfinite(e.state().q))
     assert np.max(np.abs(e.state().qd)) < 1e-3
+
+
+def test_l2_falls_back_on_ill_conditioned_M():
+    """Spec 1.3: above the condition-number limit L2 does not invert M; it brakes every moving joint alone."""
+    q, v = np.array([0.3, 0.8, -0.2]), np.array([2.0, -1.0, 0.0])
+    _, M, h = _dyn(q, v)
+    assert l2_allocate(J3, q, v, M, h).fallback is None
+    Ms = M.copy()
+    Ms[2, :], Ms[:, 2] = Ms[1, :], Ms[:, 1]           # joint 3 a copy of joint 2: nearly singular
+    Ms[2, 2] = Ms[1, 1] * (1 + 1e-10)
+    r = l2_allocate(J3, q, v, Ms, h)
+    assert r.fallback == "ill_conditioned"
+    assert r.tau[0] == -J3[0].tau_neg and r.tau[1] == J3[1].tau_pos and r.tau[2] == h[2]
+    assert np.all(np.isfinite(r.tau)) and np.all(np.isfinite(r.acc))
+    assert l2_allocate(J3, q, v, M, h, cond_max=1.0).fallback == "ill_conditioned"

@@ -12,6 +12,9 @@ Two levels of calculation:
 
   L1 (per joint)   l1_assess(): reserve r = distance to the range end - theta_m, the layer,
                    and the speed at which the joint enters the end stop.
+  L1w (whip)       whip_assess(): L1 plus the acceleration the per-joint braking of the other joints
+                   throws onto each joint through M (one evaluation).
+  look-ahead       lookahead(): a short time-stepped prediction with M and h frozen (per-joint or L2 braking).
   L2 (coupled)     l2_allocate(): with the mass matrix M (M qdd = tau - h), choose all braking
                    torques at once by bounded least squares, so that braking a proximal joint does
                    not whip the distal ones. Joints that still cannot stop inside the range are
@@ -37,6 +40,7 @@ LAYERS = ("control", "ligament", "fuse", "over")
 _E = float(np.e)
 _S_REF = float(np.radians(20.0))   # stage 36: end-stop stroke
 _D_MIN = float(np.radians(2.0))   # 2 deg: closest distance used for the L2 weights
+_TOL = float(np.radians(1.0))     # 1 deg: "past the range end" in lookahead()
 
 
 @dataclass
@@ -212,6 +216,115 @@ def l2_allocate(joints, q, v, M, h=None, *, tc=0.01, a_des=None, d_min=_D_MIN,
     layer = _layer(res, ve, cap, [j.fuse for j in joints])
     cost = float(np.sum((A @ tau - b) ** 2))
     return L2Result([j.name for j in joints], tau, acc, sd, dist, ve, cap, layer, cost, weights)
+
+
+def per_joint_brake(joints, v, M, h=None, tc=0.01):
+    """Per-joint braking (each joint looks only at its own speed): tau = clip(h - I_e v / tc).
+
+    The gain uses I_e = 1 / (M^-1)_jj (the joint's inertia with the others free). With the diagonal of M
+    the loop can be unstable at 1 kHz on a strongly coupled arm (simulation_AMBAC docs/36, F181).
+    """
+    M = np.asarray(M, float)
+    v = np.asarray(v, float)
+    h = np.zeros_like(v) if h is None else np.asarray(h, float)
+    Ie = 1.0 / np.diag(np.linalg.inv(M))
+    return np.clip(h - Ie * v / tc, -_arr(joints, "tau_neg"), _arr(joints, "tau_pos"))
+
+
+def whip_assess(joints, q, v, M, h=None, td=0.0, horizon=0.3):
+    """L1w: L1 plus the whip term (one evaluation, no time stepping).
+
+    Every joint brakes on its own at full torque (-sign(v) times its limit; still joints hold with h).
+    The accelerations a = M^-1 (tau - h) include what the coupling throws onto the other joints.
+    The braking lasts T = the longest stopping time of the decelerating moving joints (capped at horizon).
+    Each joint then travels |v| td + its excursion under a during T, and finally needs its own braking
+    angle from the speed it reached, I w'^2 / (2 tau). Overrun if that exceeds the distance to the end
+    in the direction it goes. Returns an L1Report (layer 'control' or 'ligament'; 'over' if the entry speed
+    exceeds 2 omega_c).
+    """
+    q, v = np.asarray(q, float), np.asarray(v, float)
+    M = np.asarray(M, float)
+    h = np.zeros_like(q) if h is None else np.asarray(h, float)
+    lo, hi = _arr(joints, "lo"), _arr(joints, "hi")
+    tp, tn, s = _arr(joints, "tau_pos"), _arr(joints, "tau_neg"), _arr(joints, "stroke")
+    moving = np.abs(v) > 1e-3
+    tau = np.where(moving, np.where(v > 0, -tn, tp), h)
+    a = np.linalg.solve(M, tau - h)
+    dec = -np.sign(v) * a
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ts = np.where(moving & (dec > 0), np.abs(v) / dec, 0.0)
+    T = float(min(ts.max() if ts.size else 0.0, horizon))
+    # excursion of each joint during T (stops at its turning point if decelerating)
+    x_end = v * td + v * T + 0.5 * a * T * T
+    w_end = v + a * T
+    t_turn = np.where(moving & (dec > 0), np.minimum(ts, T), T)
+    x_turn = v * td + v * t_turn + 0.5 * a * t_turn * t_turn
+    I = np.diag(M)
+    sgn = np.where(np.abs(x_end) >= np.abs(x_turn), np.sign(x_end), np.sign(x_turn))
+    sgn = np.where(sgn == 0, np.where(v >= 0, 1.0, -1.0), sgn)
+    exc = np.maximum(np.abs(x_end), np.abs(x_turn))
+    wr = np.where(np.sign(w_end) == sgn, np.abs(w_end), 0.0)          # speed still toward the end after T
+    tb = np.where(sgn > 0, tn, tp)
+    th = exc + I * wr * wr / (2 * tb)
+    dist = np.where(sgn > 0, hi - q, q - lo)
+    res = dist - th
+    ve = np.where(res >= 0, 0.0, np.sqrt(np.maximum(wr * wr + 2 * np.abs(a) * np.maximum(-res, 0.0), 0.0)))
+    cap = np.array([2 * omega_c(Ii, ti, si) for Ii, ti, si in zip(I, tb, s)])
+    layer = _layer(res, ve, cap, [j.fuse for j in joints])
+    return L1Report([j.name for j in joints], dist, th, res, ve, cap, layer)
+
+
+@dataclass
+class LookaheadResult:
+    names: list
+    pen_max: np.ndarray     # deepest excursion past a range end within the horizon [rad] (<= 0: stays inside)
+    over: np.ndarray        # pen_max > tol
+    t: np.ndarray = field(repr=False, default=None)
+    q: np.ndarray = field(repr=False, default=None)
+
+    def absorbing(self):
+        return [n for n, o in zip(self.names, self.over) if o]
+
+
+def lookahead(joints, q, v, M, h=None, *, policy="per_joint", td=0.0, tau0=None, horizon=0.3, dt=1e-3,
+              tc=0.01, tol=_TOL, keep=False, **l2kw):
+    """Short look-ahead with M and h frozen at the current state (no engine).
+
+    During td the last command tau0 is held (default h: coast); then `policy` brakes:
+    'per_joint' (per_joint_brake), 'l2' (l2_allocate, extra keywords passed on) or a callable (q, v) -> tau.
+    Semi-implicit Euler at dt. End stops are not modelled: the result is how far each joint would go past
+    its range end if only the servos stopped it.
+    """
+    q = np.array(q, float)
+    v = np.array(v, float)
+    M = np.asarray(M, float)
+    h = np.zeros_like(q) if h is None else np.asarray(h, float)
+    tau0 = h.copy() if tau0 is None else np.asarray(tau0, float)
+    lo, hi = _arr(joints, "lo"), _arr(joints, "hi")
+    Minv = np.linalg.inv(M)
+    n = round(horizon / dt)
+    pen = np.full(q.shape, -np.inf)
+    ts, qs = [], []
+    for k in range(n + 1):
+        t = k * dt
+        pen = np.maximum(pen, np.maximum(q - hi, lo - q))
+        if keep:
+            ts.append(t)
+            qs.append(q.copy())
+        if k == n:
+            break
+        if t < td:
+            tau = tau0
+        elif policy == "per_joint":
+            tau = per_joint_brake(joints, v, M, h, tc)
+        elif policy == "l2":
+            tau = l2_allocate(joints, q, v, M, h, tc=tc, **l2kw).tau
+        else:
+            tau = np.asarray(policy(q, v), float)
+        v = v + dt * (Minv @ (tau - h))
+        q = q + dt * v
+    return LookaheadResult([j.name for j in joints], pen, pen > tol,
+                           np.array(ts) if keep else None, np.array(qs) if keep else None)
 
 
 class BrakeAllocator:

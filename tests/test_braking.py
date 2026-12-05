@@ -98,3 +98,43 @@ def test_weights_default_and_bad():
     assert np.all(r.weights == 1.0)
     with pytest.raises(ValueError):
         l2_allocate(joints, np.zeros(2), np.array([1.0, 0.0]), M, weights="near")
+
+
+def test_per_joint_brake_gain_and_clip():
+    from ambac_py.braking import per_joint_brake
+    M, joints = two_link()
+    tau = per_joint_brake(joints, np.array([0.01, 0.0]), M, tc=0.01)
+    Ie = 1 / np.linalg.inv(M)[0, 0]
+    assert tau[0] == pytest.approx(-Ie * 1.0)
+    assert np.all(per_joint_brake(joints, np.array([50.0, -50.0]), M) == np.array([-60.0, 8.0]))
+
+
+def test_whip_assess_sees_thrown_still_joint():
+    from ambac_py.braking import whip_assess
+    M, joints = two_link()
+    # shoulder brakes hard; wrist is still and 2 deg from its end in the direction it is thrown
+    q, v = np.array([0.0, D(33)]), np.array([8.0, 0.0])
+    l1 = l1_assess(joints, q, v, np.diag(M))
+    lw = whip_assess(joints, q, v, M)
+    assert l1.layer[1] == "control" and lw.layer[1] != "control"
+
+
+def test_lookahead_matches_constant_torque_motion():
+    from ambac_py.braking import lookahead
+    j = one()
+    # single joint, per-joint braking from 5 rad/s: stops after about I w^2 / (2 tau) (+ the linear tail)
+    r = lookahead(j, [0.0], [5.0], [[0.05]], policy="per_joint", horizon=0.3, dt=1e-4, keep=True)
+    qmax = r.q.max()
+    assert qmax == pytest.approx(0.05 * 25 / (2 * 8.0), rel=0.15)   # +linear tail below 1.6 rad/s
+    assert not r.over[0]
+    r2 = lookahead(j, [D(25)], [5.0], [[0.05]], td=0.05)
+    assert r2.over[0] and r2.absorbing() == ["j"]
+
+
+def test_lookahead_l2_and_callable():
+    from ambac_py.braking import lookahead
+    M, joints = two_link()
+    q, v = np.array([0.0, D(20)]), np.array([8.0, 0.0])
+    a = lookahead(joints, q, v, M, policy="l2")
+    b = lookahead(joints, q, v, M, policy=lambda q, v: np.zeros(2))
+    assert a.pen_max.shape == (2,) and b.pen_max[0] > a.pen_max[0]

@@ -36,3 +36,12 @@ packages = ["src/ambac_py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 130
+
+[tool.ruff.lint]
+# V0 (spec 3): errors that are likely bugs. Style rules are left out on purpose for now
+# (E702 one-line statements and E741 names like I for inertia are used throughout the physics code).
+select = ["E4", "E7", "E9", "F", "B"]
+ignore = ["E702", "E741", "B905"]

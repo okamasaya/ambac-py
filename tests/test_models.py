@@ -17,7 +17,10 @@ def test_rk4_small_angle_matches_analytic():
     assert x[0] == pytest.approx(0.01 * math.cos(w0 * t), abs=2e-7)
 
 
-def _lipm_data(n=3000, dt=1e-3, om=math.sqrt(9.81 / 0.8), seed=3):
+_OM_LIPM = math.sqrt(9.81 / 0.8)
+
+
+def _lipm_data(n=3000, dt=1e-3, om=_OM_LIPM, seed=3):
     rng = np.random.default_rng(seed)
     c = np.zeros((n, 2)); v = np.zeros((n, 2)); p = np.zeros((n, 2))
     c[0] = [0.01, -0.02]

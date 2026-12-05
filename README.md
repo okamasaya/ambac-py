@@ -9,6 +9,8 @@ AMBAC の物理 AI ツールキットの Python 側です。使う人が書く�
 重い計算（エンジンの中や 1 kHz で回る部分）は [ambac-cpp](https://github.com/okamasaya/ambac-cpp)、センサーの受信や記録の道具は [ambac-rs](https://github.com/okamasaya/ambac-rs) にあります。
 
 > 状態：M3（MuJoCo につなぐ）。API は変わります。
+>
+> 仕様（単位・並び・受け付けない入力・正解ベクトル・検証のはしご）は [spec/README.md](spec/README.md)、機械が要る重い作業は [spec/HEAVY_WORK.md](spec/HEAVY_WORK.md) にあります。C++・Rust はこの仕様と `spec/golden/` に合わせます。
 
 ## いま入っている部品
 

@@ -1,0 +1,188 @@
+{
+ "spec": "0.1",
+ "group": "limits",
+ "generator": "ambac-py 0.0.1.dev0",
+ "units": "SI",
+ "cases": [
+  {
+   "id": "omega_c/0",
+   "func": "limits.omega_c",
+   "in": {
+    "I": 0.05,
+    "tau": 20.0,
+    "s": 0.35
+   },
+   "out": {
+    "value": 16.73320053068151
+   },
+   "rtol": 1e-15,
+   "atol": 0.0
+  },
+  {
+   "id": "theta_m/0",
+   "func": "limits.theta_m",
+   "in": {
+    "w": 3.0,
+    "I": 0.05,
+    "tau": 20.0,
+    "td": 0.0
+   },
+   "out": {
+    "value": 0.011250000000000001
+   },
+   "rtol": 1e-15,
+   "atol": 0.0
+  },
+  {
+   "id": "stop_reserve/0",
+   "func": "limits.stop_reserve",
+   "in": {
+    "w": 3.0,
+    "distance": 0.35,
+    "I": 0.05,
+    "tau": 20.0,
+    "td": 0.0
+   },
+   "out": {
+    "value": 0.33875
+   },
+   "rtol": 1e-15,
+   "atol": 0.0
+  },
+  {
+   "id": "omega_c/1",
+   "func": "limits.omega_c",
+   "in": {
+    "I": 0.12,
+    "tau": 35.0,
+    "s": 0.2
+   },
+   "out": {
+    "value": 10.801234497346433
+   },
+   "rtol": 1e-15,
+   "atol": 0.0
+  },
+  {
+   "id": "theta_m/1",
+   "func": "limits.theta_m",
+   "in": {
+    "w": 5.0,
+    "I": 0.12,
+    "tau": 35.0,
+    "td": 0.02
+   },
+   "out": {
+    "value": 0.14285714285714285
+   },
+   "rtol": 1e-15,
+   "atol": 0.0
+  },
+  {
+   "id": "stop_reserve/1",
+   "func": "limits.stop_reserve",
+   "in": {
+    "w": 5.0,
+    "distance": 0.2,
+    "I": 0.12,
+    "tau": 35.0,
+    "td": 0.02
+   },
+   "out": {
+    "value": 0.05714285714285716
+   },
+   "rtol": 1e-15,
+   "atol": 0.0
+  },
+  {
+   "id": "omega_c/2",
+   "func": "limits.omega_c",
+   "in": {
+    "I": 0.8,
+    "tau": 60.0,
+    "s": 0.1
+   },
+   "out": {
+    "value": 3.872983346207417
+   },
+   "rtol": 1e-15,
+   "atol": 0.0
+  },
+  {
+   "id": "theta_m/2",
+   "func": "limits.theta_m",
+   "in": {
+    "w": 7.0,
+    "I": 0.8,
+    "tau": 60.0,
+    "td": 0.05
+   },
+   "out": {
+    "value": 0.6766666666666667
+   },
+   "rtol": 1e-15,
+   "atol": 0.0
+  },
+  {
+   "id": "stop_reserve/2",
+   "func": "limits.stop_reserve",
+   "in": {
+    "w": 7.0,
+    "distance": 0.1,
+    "I": 0.8,
+    "tau": 60.0,
+    "td": 0.05
+   },
+   "out": {
+    "value": -0.5766666666666668
+   },
+   "rtol": 1e-15,
+   "atol": 0.0
+  },
+  {
+   "id": "omega_c/3",
+   "func": "limits.omega_c",
+   "in": {
+    "I": 0.01,
+    "tau": 8.0,
+    "s": 0.5
+   },
+   "out": {
+    "value": 28.284271247461902
+   },
+   "rtol": 1e-15,
+   "atol": 0.0
+  },
+  {
+   "id": "theta_m/3",
+   "func": "limits.theta_m",
+   "in": {
+    "w": 9.0,
+    "I": 0.01,
+    "tau": 8.0,
+    "td": 0.005
+   },
+   "out": {
+    "value": 0.09562499999999999
+   },
+   "rtol": 1e-15,
+   "atol": 0.0
+  },
+  {
+   "id": "stop_reserve/3",
+   "func": "limits.stop_reserve",
+   "in": {
+    "w": 9.0,
+    "distance": 0.5,
+    "I": 0.01,
+    "tau": 8.0,
+    "td": 0.005
+   },
+   "out": {
+    "value": 0.40437500000000004
+   },
+   "rtol": 1e-15,
+   "atol": 0.0
+  }
+ ]
+}

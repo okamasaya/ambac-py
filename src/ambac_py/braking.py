@@ -43,6 +43,7 @@ _E = float(np.e)
 _S_REF = float(np.radians(20.0))   # stage 36: end-stop stroke
 _D_MIN = float(np.radians(2.0))   # 2 deg: closest distance used for the L2 weights
 _TOL = float(np.radians(1.0))     # 1 deg: "past the range end" in lookahead()
+COND_MAX = 1e8                    # spec 1.3 (provisional): above this condition number of M, L2 falls back
 
 
 @dataclass
@@ -65,6 +66,27 @@ class BrakeJoint:
     stroke: float = _S_REF
     fuse: bool = False
     wn: float | None = None
+
+    def __post_init__(self):
+        vals = {"lo": self.lo, "hi": self.hi, "tau_pos": self.tau_pos, "tau_neg": self.tau_neg,
+                "stroke": self.stroke}
+        for k, x in vals.items():
+            if not np.isfinite(x):
+                raise ValueError(f"BrakeJoint {self.name!r}: {k} must be finite, got {x!r}")
+        if not self.lo < self.hi:
+            raise ValueError(f"BrakeJoint {self.name!r}: needs lo < hi, got {self.lo!r}, {self.hi!r}")
+        for k in ("tau_pos", "tau_neg", "stroke"):
+            if not vals[k] > 0:
+                raise ValueError(f"BrakeJoint {self.name!r}: {k} must be > 0, got {vals[k]!r}")
+        if self.wn is not None and not self.wn > 0:      # wn = inf is allowed (ideal servo)
+            raise ValueError(f"BrakeJoint {self.name!r}: wn must be > 0 or None, got {self.wn!r}")
+
+
+def _finite(**arrays):
+    """Spec 1.3: reject NaN / inf inputs (outputs may contain inf where it means 'does not stop')."""
+    for k, x in arrays.items():
+        if x is not None and not np.all(np.isfinite(np.asarray(x, float))):
+            raise ValueError(f"{k} contains NaN or inf")
 
 
 def _arr(joints, attr):
@@ -129,6 +151,7 @@ def l1_assess(joints, q, v, I, h=None, td=0.0):
     h      : bias torques (gravity, Coriolis) in M qdd = tau - h; None = 0
     td     : delay before braking starts (sensing + decision + servo) [s]
     """
+    _finite(q=q, v=v, I=I, h=h, td=td)
     q, v, I = (np.asarray(x, float) for x in (q, v, I))
     h = np.zeros_like(q) if h is None else np.asarray(h, float)
     lo, hi = _arr(joints, "lo"), _arr(joints, "hi")
@@ -159,13 +182,14 @@ class L2Result:
     layer: list
     cost: float             # weighted residual of the least squares
     weights: np.ndarray = field(repr=False, default=None)
+    fallback: str | None = None   # "ill_conditioned": M too ill-conditioned for L2, full per-joint braking used
 
     def absorbing(self):
         return [n for n, k in zip(self.names, self.layer) if k != "control"]
 
 
 def l2_allocate(joints, q, v, M, h=None, *, tc=0.01, a_des=None, d_min=_D_MIN,
-                weights=None, v_eps=1e-3):
+                weights=None, v_eps=1e-3, cond_max=COND_MAX):
     """L2: choose all braking torques at once with the coupled dynamics M qdd = tau - h.
 
     Minimises || W (M^-1 (tau - h) - a_des) ||^2 with tau within (-tau_neg, tau_pos).
@@ -177,9 +201,12 @@ def l2_allocate(joints, q, v, M, h=None, *, tc=0.01, a_des=None, d_min=_D_MIN,
     the solver uses them up to brake the others; on the arm + saber this drove the shoulder into gimbal lock
     and the run diverged (hard-end hits 6 -> 38). Equal weights did not diverge, hence the default.
     The joints whose resulting deceleration cannot stop them inside the range go to layers 2 and 3.
+    If the condition number of M exceeds cond_max (spec 1.3, provisional 1e8), M^-1 is not used: every
+    moving joint brakes at full torque on its own and the result says fallback="ill_conditioned".
     """
     from scipy.optimize import lsq_linear
 
+    _finite(q=q, v=v, M=M, h=h, tc=tc, a_des=a_des)
     q, v = np.asarray(q, float), np.asarray(v, float)
     M = np.asarray(M, float)
     h = np.zeros_like(q) if h is None else np.asarray(h, float)
@@ -196,13 +223,23 @@ def l2_allocate(joints, q, v, M, h=None, *, tc=0.01, a_des=None, d_min=_D_MIN,
         weights = 1.0 / np.maximum(dist, d_min)
         weights = weights / weights.max()
     weights = np.asarray(weights, float)
-    Minv = np.linalg.inv(M)
-    W = np.diag(weights)
-    A = W @ Minv
-    b = W @ (np.asarray(a_des, float) + Minv @ h)
-    sol = lsq_linear(A, b, bounds=(-tn, tp), method="bvls")
-    tau = sol.x
-    acc = Minv @ (tau - h)
+    fallback = None
+    if not np.linalg.cond(M) <= cond_max:               # also catches inf / nan from a singular M
+        # spec 1.3: do not trust M^-1; every moving joint brakes at full torque on its own (no M needed),
+        # still joints hold with h. Accelerations by least squares, only for the report.
+        fallback = "ill_conditioned"
+        tau = np.clip(np.where(np.abs(v) > v_eps, np.where(v > 0, -tn, tp), h), -tn, tp)
+        acc = np.linalg.lstsq(M, tau - h, rcond=None)[0]
+        A = np.zeros((len(q), len(q)))
+        b = np.zeros(len(q))
+    else:
+        Minv = np.linalg.inv(M)
+        W = np.diag(weights)
+        A = W @ Minv
+        b = W @ (np.asarray(a_des, float) + Minv @ h)
+        sol = lsq_linear(A, b, bounds=(-tn, tp), method="bvls")
+        tau = sol.x
+        acc = Minv @ (tau - h)
     w = np.abs(v)
     dec = -np.sign(v) * acc                             # > 0: decelerating
     moving = w > v_eps
@@ -216,8 +253,8 @@ def l2_allocate(joints, q, v, M, h=None, *, tc=0.01, a_des=None, d_min=_D_MIN,
     cap = np.array([2 * omega_c(Ii, ti, si) for Ii, ti, si in zip(I, tb, s)])
     res = np.where(stops_inside, 0.0, -1.0)
     layer = _layer(res, ve, cap, [j.fuse for j in joints])
-    cost = float(np.sum((A @ tau - b) ** 2))
-    return L2Result([j.name for j in joints], tau, acc, sd, dist, ve, cap, layer, cost, weights)
+    cost = float("nan") if fallback else float(np.sum((A @ tau - b) ** 2))
+    return L2Result([j.name for j in joints], tau, acc, sd, dist, ve, cap, layer, cost, weights, fallback)
 
 
 def per_joint_brake(joints, v, M, h=None, tc=0.01):
@@ -226,6 +263,7 @@ def per_joint_brake(joints, v, M, h=None, tc=0.01):
     The gain uses I_e = 1 / (M^-1)_jj (the joint's inertia with the others free). With the diagonal of M
     the loop can be unstable at 1 kHz on a strongly coupled arm (simulation_AMBAC docs/36, F181).
     """
+    _finite(v=v, M=M, h=h, tc=tc)
     M = np.asarray(M, float)
     v = np.asarray(v, float)
     h = np.zeros_like(v) if h is None else np.asarray(h, float)
@@ -244,6 +282,7 @@ def whip_assess(joints, q, v, M, h=None, td=0.0, horizon=0.3):
     in the direction it goes. Returns an L1Report (layer 'control' or 'ligament'; 'over' if the entry speed
     exceeds 2 omega_c).
     """
+    _finite(q=q, v=v, M=M, h=h, td=td)
     q, v = np.asarray(q, float), np.asarray(v, float)
     M = np.asarray(M, float)
     h = np.zeros_like(q) if h is None else np.asarray(h, float)
@@ -297,6 +336,7 @@ def lookahead(joints, q, v, M, h=None, *, policy="per_joint", td=0.0, tau0=None,
     Semi-implicit Euler at dt. End stops are not modelled: the result is how far each joint would go past
     its range end if only the servos stopped it.
     """
+    _finite(q=q, v=v, M=M, h=h, tau0=tau0, td=td)
     q = np.array(q, float)
     v = np.array(v, float)
     M = np.asarray(M, float)

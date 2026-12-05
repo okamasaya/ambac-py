@@ -4,7 +4,7 @@ The user registers the limits (torque, speed, braking, ...) that bound a
 learned policy. M0 holds joint torque and speed limits and reports the margin
 to each limit. M1 adds the stopping reserve (how much angle to keep so the
 joint can still stop, stage 36) and end-stop models. Allocation of braking
-between body parts comes later.
+between body parts is in ambac_py.braking.
 """
 from __future__ import annotations
 

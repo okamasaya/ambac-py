@@ -9,6 +9,7 @@ from __future__ import annotations
 from . import units
 from .body import Body, BodyConstruction, Joint
 from .limits import JointLimit, LimitList
+from . import braking
 from .motion import MotionGenerator
 from .actions import RunAction, StepAction, TrialAction
 from .run import RunManager, RunResult
@@ -22,6 +23,7 @@ __all__ = [
     "Joint",
     "JointLimit",
     "LimitList",
+    "braking",
     "MotionGenerator",
     "StepAction",
     "TrialAction",

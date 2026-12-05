@@ -19,6 +19,7 @@ AMBAC の物理 AI ツールキットの Python 側です。使う人が書く�
 | `ambac_py.calib` | 数値ヤコビアン、NIS と自己相関（UC-AutoMaiL の診断の検算） | 同上 |
 | `ambac_py.calib.kinematic_fit` / `sequential_fit` | kinematic fit 型の校正（測った量を誤差の範囲で動かし拘束を満たす当てはめ、共分散・χ²、逐次更新）。拘束の式は使う人が渡す | 段階 4 `sims/field04c_kinfit.py` |
 | `ambac_py.limits` の `omega_c`・`theta_m`・`stop_reserve`・`Stopper` | 止めるために残すべき角（余力の式）と、範囲の端のストッパーの形（ばね・靭帯・逃がし） | 段階 36 `sims/field36_beyond.py` |
+| `ambac_py.braking` の `l1_assess`・`l2_allocate`・`BrakeAllocator` | 止める動作の割り振り。L1：関節ごとの余りで「制御・靭帯・逃がし・硬い端」を判定。L2：質量行列で全部の関節のブレーキを一度に決める（上限つき最小二乗） | 新規。段階 37（docs/36）で検証：L2 は範囲の端を越える数を約 3 割減らす。予想（L1・L2）はまだ当てにならない |
 
 元のスクリプトと同じ入力で、出力がビット単位で一致することを simulation_AMBAC の `tools/ambac_m1_check.py` で確かめています。推定は UC-AutoMaiL を使うので `pip install "ambac-py[ml]"`、kinematic fit は scipy を使うので `"ambac-py[fit]"` で入れてください。
 

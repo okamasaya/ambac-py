@@ -14,10 +14,10 @@
 
 ## 2. 付属の例で動かす
 
-付属の `examples/arm_config.json` は関節名が `R_shoulder`・`R_elbow`・`R_wrist` です。同じ名前のジョイントを 3 つ作り（親子にしなくてもかまいません）、肘（`R_elbow` の rotateY）に 1 秒で 0° → 140° のキーを打ってください。
+付属の `examples/arm_config.json` は関節名が `R_shoulder`・`R_elbow`・`R_wrist` です。同じ名前のジョイントを 3 つ作り（親子にしなくてもかまいません）、肘（`R_elbow` の rotateY）に、1 フレーム目 0°、7 フレーム目 145° のキーを打ち（24 fps で 0.25 秒、接線は linear）、再生範囲を 1〜24 にしてください。
 
 - [ ] `ambacCheck -config ".../examples/arm_config.json";` で要約が出た
-- [ ] 肘のジョイントの色が変わった（黄か赤のはず）。肩と手首は緑のはず
+- [ ] 肘のジョイントが黄色になった（要約は「R_elbow: ligament, -7.1 at 7」のはず）。肩と手首は緑のはず
 - [ ] `-csv` で表が出せて、Excel などで開けた
 - [ ] `-clear` で色が消えた
 

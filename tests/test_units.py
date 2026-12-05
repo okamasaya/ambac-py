@@ -1,6 +1,6 @@
 import math
 
-from ambac import units as u
+from ambac_py import units as u
 
 
 def test_round_trip():

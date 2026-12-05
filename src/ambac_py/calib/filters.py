@@ -9,7 +9,7 @@ def require_uc():
     try:
         import uc_automail
     except ImportError as e:  # pragma: no cover - depends on the environment
-        raise ImportError("this feature needs UC-AutoMaiL: pip install 'ambac[ml]'") from e
+        raise ImportError("this feature needs UC-AutoMaiL: pip install 'ambac-py[ml]'") from e
     return uc_automail
 
 

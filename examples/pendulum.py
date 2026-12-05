@@ -1,6 +1,6 @@
 """Minimal example: a pendulum on the numpy-only engine, with a step monitor."""
-import ambac
-from ambac import units as u
+import ambac_py as ambac
+from ambac_py import units as u
 
 
 class Pendulum(ambac.BodyConstruction):

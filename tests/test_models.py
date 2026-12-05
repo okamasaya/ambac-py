@@ -3,7 +3,7 @@ import math
 import numpy as np
 import pytest
 
-from ambac.models import lipm, pendulum
+from ambac_py.models import lipm, pendulum
 
 
 def test_rk4_small_angle_matches_analytic():

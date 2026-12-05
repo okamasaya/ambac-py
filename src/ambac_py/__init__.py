@@ -1,4 +1,4 @@
-"""ambac: AMBAC physical-AI toolkit (Python API).
+"""ambac_py: AMBAC physical-AI toolkit (Python API).
 
 The user-facing structure follows Geant4: the user writes a few classes
 (body, limits, motion, actions) and hands them to a RunManager, which drives

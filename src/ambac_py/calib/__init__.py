@@ -2,7 +2,7 @@
 
 UC-AutoMaiL is the reference implementation of the filters (EKF, UKF,
 diagnostics). It is an optional dependency: install with ``pip install
-ambac[ml]``. Importing this package does not import UC-AutoMaiL; the first
+ambac-py[ml]``. Importing this package does not import UC-AutoMaiL; the first
 call that needs it does.
 """
 from __future__ import annotations

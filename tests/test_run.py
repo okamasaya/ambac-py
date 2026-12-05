@@ -3,8 +3,8 @@ import math
 import numpy as np
 import pytest
 
-import ambac
-from ambac import units as u
+import ambac_py as ambac
+from ambac_py import units as u
 
 
 class Pendulum(ambac.BodyConstruction):

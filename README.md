@@ -8,7 +8,17 @@ AMBAC の物理 AI ツールキットの Python 側です。使う人が書く�
 
 重い計算（エンジンの中や 1 kHz で回る部分）は [ambac-cpp](https://github.com/okamasaya/ambac-cpp)、センサーの受信や記録の道具は [ambac-rs](https://github.com/okamasaya/ambac-rs) にあります。
 
-> 状態：M0（骨組み）。API は変わります。
+> 状態：M1 の途中。API は変わります。
+
+## いま入っている部品
+
+| モジュール | 中身 | 元（simulation_AMBAC） |
+| --- | --- | --- |
+| `ambac.models.pendulum` | 減衰つき振り子のジャイロから周期を逐次に推定（UKF / EKF、白色・AR(1) の雑音） | 番外編 02 `sims/bangai02_uc_ukf.py` |
+| `ambac.models.lipm` | LIPM で重心を推定する、手書きの KF と UC-AutoMaiL の EKF / UKF（ω² も推定できる） | 段階 25・30 `sims/field21_walk.py`、`sims/field30_uc_automail.py` |
+| `ambac.calib` | 数値ヤコビアン、NIS と自己相関（UC-AutoMaiL の診断の検算） | 同上 |
+
+元のスクリプトと同じ入力で、出力がビット単位で一致することを simulation_AMBAC の `tools/ambac_m1_check.py` で確かめています。推定は UC-AutoMaiL を使うので、`pip install "ambac[ml]"` で入れてください。
 
 ## 入れ方（開発中）
 

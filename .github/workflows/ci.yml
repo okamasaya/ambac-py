@@ -15,12 +15,27 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python: ["3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13"]   # 3.11: Maya 2024-2026
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install -e ".[test,ml,mujoco]"
+      - run: pip install -e ".[test,mujoco]"
+      - if: matrix.python != '3.11'     # UC-AutoMaiL needs Python 3.12+; its tests skip without it
+        run: pip install -e ".[ml]"
       - run: pytest -q
       - run: python examples/pendulum.py
+  maya-kit:                               # beta kit for Maya testers (download from the run's artifacts)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy
+      - run: python tools/make_maya_kit.py dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ambac-maya-beta
+          path: dist/ambac_maya_beta_*.zip

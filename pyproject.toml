@@ -20,7 +20,7 @@ classifiers = [
 
 [project.optional-dependencies]
 # fit and error evaluation (Minuit2 via iminuit)
-fit = ["iminuit>=2.30"]
+fit = ["iminuit>=2.30", "scipy>=1.11"]
 # ROOT-format output without ROOT itself
 io = ["uproot>=5.4", "awkward>=2.6"]
 # MuJoCo adapter (pinned to the version used in simulation_AMBAC)
@@ -29,7 +29,7 @@ mujoco = ["mujoco==4.1.0"]
 ml = ["UC_AutoMaiL>=0.4.1a3"]
 # C++ core (published from ambac-cpp)
 native = ["ambac-core"]
-test = ["pytest>=8"]
+test = ["pytest>=8", "scipy>=1.11"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ambac_py"]

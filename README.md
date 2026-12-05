@@ -17,8 +17,10 @@ AMBAC の物理 AI ツールキットの Python 側です。使う人が書く�
 | `ambac_py.models.pendulum` | 減衰つき振り子のジャイロから周期を逐次に推定（UKF / EKF、白色・AR(1) の雑音） | 番外編 02 `sims/bangai02_uc_ukf.py` |
 | `ambac_py.models.lipm` | LIPM で重心を推定する、手書きの KF と UC-AutoMaiL の EKF / UKF（ω² も推定できる） | 段階 25・30 `sims/field21_walk.py`、`sims/field30_uc_automail.py` |
 | `ambac_py.calib` | 数値ヤコビアン、NIS と自己相関（UC-AutoMaiL の診断の検算） | 同上 |
+| `ambac_py.calib.kinematic_fit` / `sequential_fit` | kinematic fit 型の校正（測った量を誤差の範囲で動かし拘束を満たす当てはめ、共分散・χ²、逐次更新）。拘束の式は使う人が渡す | 段階 4 `sims/field04c_kinfit.py` |
+| `ambac_py.limits` の `omega_c`・`theta_m`・`stop_reserve`・`Stopper` | 止めるために残すべき角（余力の式）と、範囲の端のストッパーの形（ばね・靭帯・逃がし） | 段階 36 `sims/field36_beyond.py` |
 
-元のスクリプトと同じ入力で、出力がビット単位で一致することを simulation_AMBAC の `tools/ambac_m1_check.py` で確かめています。推定は UC-AutoMaiL を使うので、`pip install "ambac-py[ml]"` で入れてください。
+元のスクリプトと同じ入力で、出力がビット単位で一致することを simulation_AMBAC の `tools/ambac_m1_check.py` で確かめています。推定は UC-AutoMaiL を使うので `pip install "ambac-py[ml]"`、kinematic fit は scipy を使うので `"ambac-py[fit]"` で入れてください。
 
 ## 入れ方（開発中）
 

@@ -1,0 +1,21 @@
+ambac (ambac-py)
+Copyright 2026 okamasaya
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Design notes
+- The user-facing structure (BodyConstruction, LimitList, MotionGenerator,
+  StepAction / TrialAction / RunAction, RunManager) follows the design of the
+  Geant4 toolkit. No Geant4 source code is included. If Geant4 code is ever
+  copied into this package, its license text and the acknowledgement
+  "This product includes software developed by Members of the Geant4
+  Collaboration ( http://cern.ch/geant4 )." must be added here.
+- The unit system in ambac.units follows the conventions of CLHEP
+  SystemOfUnits (LGPL-3.0). It is an independent re-implementation; no CLHEP
+  code is included.
+
+Optional third-party dependencies (installed separately, not bundled)
+- iminuit (MIT; contains Minuit2 from ROOT, LGPL-2.1-or-later)
+- uproot (BSD-3-Clause)
+- MuJoCo (Apache-2.0)
+- UC-AutoMaiL (see its own license)

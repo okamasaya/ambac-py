@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ambac"
+version = "0.0.1.dev0"
+description = "AMBAC physical-AI toolkit: Geant4-style user classes for body limits, braking allocation and real-time calibration (Python API)"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+authors = [{ name = "okamasaya" }]
+dependencies = ["numpy>=2.0"]
+classifiers = [
+    "Development Status :: 1 - Planning",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.optional-dependencies]
+# fit and error evaluation (Minuit2 via iminuit)
+fit = ["iminuit>=2.30"]
+# ROOT-format output without ROOT itself
+io = ["uproot>=5.4", "awkward>=2.6"]
+# MuJoCo adapter (pinned to the version used in simulation_AMBAC)
+mujoco = ["mujoco==4.1.0"]
+# estimation / ML (EKF step API, Markov chain, annealing)
+ml = ["UC_AutoMaiL>=0.4.1a3"]
+# C++ core (published from ambac-cpp)
+native = ["ambac-core"]
+test = ["pytest>=8"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ambac"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

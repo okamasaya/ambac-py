@@ -66,6 +66,7 @@ Python では `ambac_py.units` の値を掛けて書き、割って読みます�
 | `braking_scalar.json` | `distance_to_end`・`braking_angle` | 相対 1e-15 |
 | `arm3.json` | 3 関節の腕（`reference_arm(3)`）の M・h、L1、関節ごとのブレーキ、L2、M を固定した先読み。5 つの状態で、4 つの層が全部出る | M・h・L1 は相対 1e-12、L2 は 1e-9、先読みは 1e-6 rad |
 | `dummy_trajectory.json` | 同じ腕を RK4・0.1 ms で 0.2 s 動かした軌跡 | 1e-9 |
+| `motion.json` | キーフレームの動き（フレームの間隔は不揃い）の速さの差分、フレームごとの L1。4 つの層が全部出る | 相対 1e-12 |
 
 - 作り直し：`python tools/make_golden.py`。正解ベクトルが変わるのは振る舞いが変わったときなので、PR に理由を書きます。
 - Python の試験：`tests/test_golden.py`（保存した入力から計算し直した出力を、保存した出力と比べる）。

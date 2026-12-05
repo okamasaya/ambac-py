@@ -119,6 +119,26 @@ class MotionReport:
         return "\n".join(lines)
 
 
+def speeds(t, q):
+    """Joint speeds from angles by finite differences (spec v0.1, same formula in every language).
+
+    Interior frames: the 3-point derivative for uneven spacing, with h1 = t[i] - t[i-1], h2 = t[i+1] - t[i]:
+        v[i] = -h2 / (h1 (h1 + h2)) q[i-1] + (h2 - h1) / (h1 h2) q[i] + h1 / (h2 (h1 + h2)) q[i+1]
+    First and last frame: one-sided, (q[1] - q[0]) / h and (q[-1] - q[-2]) / h.
+    """
+    t = np.asarray(t, float)
+    q = np.asarray(q, float)
+    v = np.empty_like(q)
+    h = np.diff(t)
+    v[0] = (q[1] - q[0]) / h[0]
+    v[-1] = (q[-1] - q[-2]) / h[-1]
+    if len(t) > 2:
+        h1, h2 = h[:-1, None], h[1:, None]
+        v[1:-1] = (-h2 / (h1 * (h1 + h2)) * q[:-2] + (h2 - h1) / (h1 * h2) * q[1:-1]
+                   + h1 / (h2 * (h1 + h2)) * q[2:])
+    return v
+
+
 def check_motion(config, t, angles, frames=None) -> MotionReport:
     """Judge every frame of a motion with L1.
 
@@ -139,7 +159,7 @@ def check_motion(config, t, angles, frames=None) -> MotionReport:
         raise ValueError(f"angles must be (frames, joints) = {(len(t), len(cfg.joints))}, got {q.shape}")
     if not np.all(np.isfinite(q)):
         raise ValueError("angles contain NaN or inf")
-    v = np.gradient(q, t, axis=0)
+    v = speeds(t, q)
     joints = [j.brake for j in cfg.joints]
     I = np.array([j.inertia for j in cfg.joints])
     res = np.zeros_like(q)

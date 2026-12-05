@@ -8,7 +8,7 @@ AMBAC の物理 AI ツールキットの Python 側です。使う人が書く�
 
 重い計算（エンジンの中や 1 kHz で回る部分）は [ambac-cpp](https://github.com/okamasaya/ambac-cpp)、センサーの受信や記録の道具は [ambac-rs](https://github.com/okamasaya/ambac-rs) にあります。
 
-> 状態：M1 の途中。API は変わります。
+> 状態：M2（エンジンとのつなぎ方の約束事）。API は変わります。
 
 ## いま入っている部品
 
@@ -20,6 +20,23 @@ AMBAC の物理 AI ツールキットの Python 側です。使う人が書く�
 | `ambac_py.calib.kinematic_fit` / `sequential_fit` | kinematic fit 型の校正（測った量を誤差の範囲で動かし拘束を満たす当てはめ、共分散・χ²、逐次更新）。拘束の式は使う人が渡す | 段階 4 `sims/field04c_kinfit.py` |
 | `ambac_py.limits` の `omega_c`・`theta_m`・`stop_reserve`・`Stopper` | 止めるために残すべき角（余力の式）と、範囲の端のストッパーの形（ばね・靭帯・逃がし） | 段階 36 `sims/field36_beyond.py` |
 | `ambac_py.braking` の `l1_assess`・`l2_allocate`・`BrakeAllocator` | 止める動作の割り振り。L1：関節ごとの余りで「制御・靭帯・逃がし・硬い端」を判定。L2：質量行列で全部の関節のブレーキを一度に決める（上限つき最小二乗） | 新規。段階 37（docs/36）で検証：L2 は範囲の端を越える数を約 3 割減らす。予想（L1・L2）はまだ当てにならない |
+| `ambac_py.braking` の `whip_assess`・`lookahead`・`lookahead_engine` | 振られの予想。L1w（1 回の計算）、M を固定した先読み、エンジンの複製を回す先読み | 段階 37 の続き（docs/36 §36.11〜）：M を固定した先読みは振られる関節を取り違える（F187）。エンジンを回す版は M3 で確かめる |
+
+## エンジンとのつなぎ方（M2）
+
+コアはエンジンを直接 import せず、`ambac_py.engine.EngineAdapter` の約束事だけでつながります。
+
+| 種類 | メソッド | 中身 |
+| --- | --- | --- |
+| 必須 | `load` / `reset` / `state` / `apply` / `step(n)` | 体を読む、状態を置く・読む、トルクを置く（次に置くまで保持）、物理の刻みを n 回進める |
+| dynamics | `mass_matrix` / `bias` | M(q)、h(q, q̇)（M q̈ + h = τ）。止める動作の割り振りに要る |
+| passive | `set_passive(fn)` | 範囲の端のストッパーなどのトルクを、物理の刻みごとに足す |
+| snapshot | `snapshot` / `restore` | 状態を保存して戻す（同じ結果がビット単位で再現する） |
+| clone | `clone` | 独立したエンジンの複製。エンジンを回す先読み `braking.lookahead_engine` に使う |
+
+- 単位は SI、ベクトルは `adapter.names`（体の関節の順）の numpy 配列。
+- `ambac_py.engine.contract.check_adapter` が、どのアダプターにも同じ適合試験をかけます（MuJoCo・Unity などは M3 以降でこれを通す）。
+- ダミーのエンジン `DummyEngine` は numpy だけで、平面の多関節の腕（関節ごとに `parent` と `link_length`）の運動方程式を閉じた形で解きます。つながった腕（むちの効果）をエンジンなしで試験できます。
 
 元のスクリプトと同じ入力で、出力がビット単位で一致することを simulation_AMBAC の `tools/ambac_m1_check.py` で確かめています。推定は UC-AutoMaiL を使うので `pip install "ambac-py[ml]"`、kinematic fit は scipy を使うので `"ambac-py[fit]"` で入れてください。
 

@@ -138,3 +138,47 @@ def test_lookahead_l2_and_callable():
     a = lookahead(joints, q, v, M, policy="l2")
     b = lookahead(joints, q, v, M, policy=lambda q, v: np.zeros(2))
     assert a.pen_max.shape == (2,) and b.pen_max[0] > a.pen_max[0]
+
+
+def _arm_case():
+    from ambac_py.engine import DummyEngine
+    from ambac_py.engine.contract import reference_arm
+    body = reference_arm(3)
+    e = DummyEngine(dt=1e-4)
+    e.load(body)
+    e.reset({"shoulder": (0.0, 9.0), "elbow": (0.3, 0.0), "wrist": (-0.2, 0.0)})
+    joints = [BrakeJoint("shoulder", D(-150), D(150), 30.0, 30.0),
+              BrakeJoint("elbow", D(0), D(150), 12.0, 12.0),
+              BrakeJoint("wrist", D(-35), D(35), 4.0, 4.0)]
+    return e, joints
+
+
+def test_lookahead_engine_matches_running_the_engine():
+    from ambac_py.braking import lookahead_engine, per_joint_brake
+    e, joints = _arm_case()
+    s0 = e.state()
+    r = lookahead_engine(e, joints, td=0.02, horizon=0.2, keep=True)
+    assert e.state().t == s0.t and np.array_equal(e.state().q, s0.q)      # engine untouched
+    # run the same thing by hand on the engine itself
+    e.apply(e.bias())
+    qs = [e.state().q.copy()]
+    for k in range(200):
+        if k >= 20:
+            e.apply(per_joint_brake(joints, e.state().qd, e.mass_matrix(), e.bias()))
+        qs.append(e.step(10).q.copy())
+    assert np.array_equal(r.q, np.array(qs))
+
+
+def test_lookahead_engine_differs_from_frozen_and_needs_capabilities():
+    from ambac_py.braking import lookahead, lookahead_engine
+    e, joints = _arm_case()
+    s = e.state()
+    fr = lookahead(joints, s.q, s.qd, e.mass_matrix(), e.bias(), td=0.02, horizon=0.2)
+    en = lookahead_engine(e, joints, td=0.02, horizon=0.2)
+    assert np.abs(fr.pen_max - en.pen_max).max() > 1e-3     # posture changes the coupling
+
+    class NoClone:
+        def has(self, c):
+            return c == "dynamics"
+    with pytest.raises(ValueError):
+        lookahead_engine(NoClone(), joints)

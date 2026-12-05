@@ -15,6 +15,8 @@ Two levels of calculation:
   L1w (whip)       whip_assess(): L1 plus the acceleration the per-joint braking of the other joints
                    throws onto each joint through M (one evaluation).
   look-ahead       lookahead(): a short time-stepped prediction with M and h frozen (per-joint or L2 braking).
+                   lookahead_engine(): the same, but running a clone of the engine (M follows the motion);
+                   docs/36 F187 found the frozen M picks the wrong whipped joints.
   L2 (coupled)     l2_allocate(): with the mass matrix M (M qdd = tau - h), choose all braking
                    torques at once by bounded least squares, so that braking a proximal joint does
                    not whip the distal ones. Joints that still cannot stop inside the range are
@@ -323,6 +325,53 @@ def lookahead(joints, q, v, M, h=None, *, policy="per_joint", td=0.0, tau0=None,
             tau = np.asarray(policy(q, v), float)
         v = v + dt * (Minv @ (tau - h))
         q = q + dt * v
+    return LookaheadResult([j.name for j in joints], pen, pen > tol,
+                           np.array(ts) if keep else None, np.array(qs) if keep else None)
+
+
+def lookahead_engine(engine, joints, *, policy="per_joint", td=0.0, tau0=None, horizon=0.3, ctrl_dt=1e-3,
+                     tc=0.01, tol=_TOL, passive=False, keep=False, **l2kw):
+    """Look-ahead that runs the engine itself (M and h follow the motion), on a clone of `engine`.
+
+    Needs the adapter capabilities "dynamics" and "clone" (ambac_py.engine.base). The clone starts from
+    the engine's current state. During td it holds tau0 (default: the bias h, i.e. coast); then every
+    ctrl_dt it asks `policy` for torques: 'per_joint', 'l2' or a callable (q, v, M, h) -> tau.
+    passive=False removes the passive torques (end stops) from the clone, so the result is comparable
+    with lookahead(): how far each joint would go past its range end with the servos alone.
+    The engine given is not changed.
+    """
+    if not (engine.has("dynamics") and engine.has("clone")):
+        raise ValueError("lookahead_engine needs an adapter with the 'dynamics' and 'clone' capabilities")
+    e = engine.clone()
+    if not passive and e.has("passive"):
+        e.set_passive(None)
+    nsub = max(1, round(ctrl_dt / e.dt))
+    lo, hi = _arr(joints, "lo"), _arr(joints, "hi")
+    s = e.state()
+    t0 = s.t
+    h0 = e.bias()
+    e.apply(h0 if tau0 is None else tau0)
+    pen = np.full(len(joints), -np.inf)
+    ts, qs = [], []
+    n = round(horizon / (nsub * e.dt))
+    for k in range(n + 1):
+        q, v = s.q, s.qd
+        pen = np.maximum(pen, np.maximum(q - hi, lo - q))
+        if keep:
+            ts.append(s.t - t0)
+            qs.append(q.copy())
+        if k == n:
+            break
+        if s.t - t0 >= td - 1e-12:
+            M, h = e.mass_matrix(), e.bias()
+            if policy == "per_joint":
+                tau = per_joint_brake(joints, v, M, h, tc)
+            elif policy == "l2":
+                tau = l2_allocate(joints, q, v, M, h, tc=tc, **l2kw).tau
+            else:
+                tau = np.asarray(policy(q, v, M, h), float)
+            e.apply(tau)
+        s = e.step(nsub)
     return LookaheadResult([j.name for j in joints], pen, pen > tol,
                            np.array(ts) if keep else None, np.array(qs) if keep else None)
 

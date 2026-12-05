@@ -117,3 +117,16 @@ def test_maya_kit_builds_and_runs_without_maya(tmp_path):
     out = subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, r'{kit / 'scripts'}'); " + code],
                          check=True, capture_output=True, text=True)
     assert "R_elbow: control" in out.stdout
+
+
+def test_still_joint_has_exactly_zero_speed():
+    """F193: with frame times like (f - 1) / 24 the spacing is uneven in the last bit; the old 3-point
+    formula gave a still joint a speed of about +-1e-15 and judged it against the wrong range end."""
+    from ambac_py.motion_check import speeds
+    t = [(f - 1) / 24.0 for f in range(1, 25)]
+    q = np.full((24, 1), math.radians(10.0))
+    assert np.all(speeds(t, q) == 0.0)
+    cfg = load_config(EXAMPLE)
+    qq = {"R_shoulder": q[:, 0], "R_elbow": np.full(24, 0.5), "R_wrist": np.zeros(24)}
+    r = check_motion(cfg, t, qq)
+    assert np.all(r.reserve[:, 0] == r.reserve[0, 0])          # same end (hi) at every frame

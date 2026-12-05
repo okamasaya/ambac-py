@@ -162,7 +162,15 @@ def _ev_trajectory(a):
     return out
 
 
+def _ev_motion(a):
+    from .motion_check import check_motion, load_config
+    cfg = load_config(a["config"])
+    r = check_motion(cfg, a["t"], a["q"])
+    return {"v": r.v, "reserve": r.reserve, "layer": r.layer}
+
+
 EVAL = {
+    "motion_check.check_motion": _ev_motion,
     "units": _ev_units,
     "limits.omega_c": lambda a: {"value": lim.omega_c(a["I"], a["tau"], a["s"])},
     "limits.theta_m": lambda a: {"value": lim.theta_m(a["w"], a["I"], a["tau"], a["td"])},
@@ -233,8 +241,22 @@ def _trajectory():
              **TOL_TRAJ}]
 
 
+def _motion():
+    """A keyframed arm swing (uneven frame times on purpose) through all four layers."""
+    cfg = {"td_ms": 20, "joints": {
+        "shoulder": {"lo_deg": -60, "hi_deg": 170, "torque": 60, "inertia": 0.35},
+        "elbow": {"lo_deg": 0, "hi_deg": 145, "torque": 40, "inertia": 0.07},
+        "wrist": {"lo_deg": -70, "hi_deg": 80, "torque": 8, "inertia": 0.004, "fuse": True, "wn": 60.0}}}
+    t = [0.0, 0.04, 0.08, 0.125, 0.16, 0.2, 0.25, 0.3]
+    deg = math.pi / 180
+    q = [[(20 + 1500 * x) * deg, (10 + 700 * x) * deg, (-30 + 900 * x) * deg] for x in t]
+    q[-1] = [150 * deg, 144 * deg, 79 * deg]
+    return [{"id": "motion/swing", "func": "motion_check.check_motion", "in": {"config": cfg, "t": t, "q": q},
+             **TOL_TRIG}]
+
+
 GROUPS = {"units": _units, "limits": _limits, "braking_scalar": _braking_scalar, "arm3": _arm,
-          "dummy_trajectory": _trajectory}
+          "dummy_trajectory": _trajectory, "motion": _motion}
 
 
 def _with_out(case):

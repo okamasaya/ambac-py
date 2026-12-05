@@ -1,0 +1,9 @@
+{
+  "note": "右腕のおおよその値（人の腕の目安）。関節名と attr は自分のリグに合わせて書き換える。角度は度、遅れは ms、トルクは N m、慣性は kg m^2",
+  "td_ms": 20,
+  "joints": {
+    "R_shoulder": {"attr": "rotateZ", "lo_deg": -60, "hi_deg": 170, "torque": 60, "inertia": 0.35},
+    "R_elbow":    {"attr": "rotateY", "lo_deg": 0,   "hi_deg": 145, "torque": 40, "inertia": 0.07},
+    "R_wrist":    {"attr": "rotateZ", "lo_deg": -70, "hi_deg": 80,  "torque": 8,  "inertia": 0.004, "fuse": true}
+  }
+}

@@ -24,6 +24,11 @@ AMBAC の物理 AI ツールキットの Python 側です。使う人が書く�
 | `ambac_py.braking` の `l1_assess`・`l2_allocate`・`BrakeAllocator` | 止める動作の割り振り。L1：関節ごとの余りで「制御・靭帯・逃がし・硬い端」を判定。L2：質量行列で全部の関節のブレーキを一度に決める（上限つき最小二乗） | 新規。段階 37（docs/36）で検証：L2 は範囲の端を越える数を約 3 割減らす。予想（L1・L2）はまだ当てにならない |
 | `ambac_py.braking` の `whip_assess`・`lookahead`・`lookahead_engine` | 振られの予想。L1w（1 回の計算）、M を固定した先読み、エンジンの複製を回す先読み | 段階 37 の続き（docs/36 §36.11〜）：M を固定した先読みは振られる関節を取り違える（F187）。エンジンを回す版は M3 で確かめる |
 
+## Maya のプラグイン（ベータ）
+
+キーフレームの動きをフレームごとに調べ、関節が止まれるかで色分けします（L1 だけ）。使い方は [integrations/maya/README.md](integrations/maya/README.md)。
+テスター向けの zip は `python tools/make_maya_kit.py` で作れます（CI の `maya-kit` ジョブの成果物にもあります）。Python 3.11 以上（UC-AutoMaiL を使う部分は 3.12 以上）。
+
 ## エンジンとのつなぎ方（M2）
 
 コアはエンジンを直接 import せず、`ambac_py.engine.EngineAdapter` の約束事だけでつながります。

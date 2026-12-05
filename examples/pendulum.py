@@ -18,7 +18,7 @@ class PeakSpeed(ambac.StepAction):
         self.peak = 0.0
 
     def user_stepping_action(self, step):
-        self.peak = max(self.peak, abs(step.state.qd["hinge"]))
+        self.peak = max(self.peak, abs(step.state.speed("hinge")))
 
 
 run = ambac.RunManager(engine="dummy")

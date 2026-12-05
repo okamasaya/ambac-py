@@ -85,25 +85,25 @@ class RunManager:
             t = np.empty(n_steps + 1)
             q = {n: np.empty(n_steps + 1) for n in names}
             t[0] = state.t
-            for n in names:
-                q[n][0] = state.q[n]
+            for i, n in enumerate(names):
+                q[n][0] = state.q[i]
             min_margin = {n: 1.0 for n in names}
             for k in range(1, n_steps + 1):
                 tau = self.motion.command(state.t, state)
                 self.engine.apply(tau)
                 state = self.engine.step()
                 margins = {}
-                for n in names:
+                for i, n in enumerate(names):
                     lim = self.limits.get(n)
                     if lim is not None:
-                        margins[n] = lim.margin(tau.get(n, 0.0), state.qd[n])
+                        margins[n] = lim.margin(tau.get(n, 0.0), state.qd[i])
                         min_margin[n] = min(min_margin[n], margins[n])
                 step = Step(trial, state, tau, margins)
                 for a in self.step_actions:
                     a.user_stepping_action(step)
                 t[k] = state.t
-                for n in names:
-                    q[n][k] = state.q[n]
+                for i, n in enumerate(names):
+                    q[n][k] = state.q[i]
             record = TrialRecord(trial, seed, t, q, min_margin)
             for a in self.trial_actions:
                 a.end_of_trial(trial, record)

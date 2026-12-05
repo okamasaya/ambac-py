@@ -3,7 +3,7 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "ambac"
+name = "ambac-py"
 version = "0.0.1.dev0"
 description = "AMBAC physical-AI toolkit: Geant4-style user classes for body limits, braking allocation and real-time calibration (Python API)"
 readme = "README.md"
@@ -32,7 +32,7 @@ native = ["ambac-core"]
 test = ["pytest>=8"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/ambac"]
+packages = ["src/ambac_py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -76,6 +76,10 @@ cmds.ambacCheck(config="C:/ambac/examples/arm_config.json", csv="C:/ambac/result
 1 行が「1 フレーム × 1 関節」です。列は `frame, t_s, joint, angle_deg, speed_deg_s, reserve_deg, layer` です。
 `reserve_deg` は「範囲の端までの残り − 止めるのに要る角度」で、マイナスなら範囲の中では止まれません。
 
+## ベータテスト
+
+確認の順番と報告の書き方は [BETA_TEST.md](BETA_TEST.md) にあります。
+
 ## 困ったとき・感想
 
 - `cannot import ambac_py`：zip のフォルダの並びが変わっていないか、numpy が入っているかを確かめてください。

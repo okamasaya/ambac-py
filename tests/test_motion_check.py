@@ -108,7 +108,7 @@ def test_maya_kit_builds_and_runs_without_maya(tmp_path):
     zipfile.ZipFile(z).extractall(tmp_path / "x")
     (kit,) = (tmp_path / "x").iterdir()
     for p in ("plug-ins/ambac_check.py", "scripts/ambac_py/motion_check.py", "examples/arm_config.json",
-              "README.md", "LICENSE"):
+              "README.md", "BETA_TEST.md", "LICENSE"):
         assert (kit / p).is_file(), p
     compile((kit / "plug-ins" / "ambac_check.py").read_text(encoding="utf-8"), "ambac_check.py", "exec")
     code = ("import ambac_py, numpy as np; from ambac_py.motion_check import check_motion;"
@@ -130,3 +130,14 @@ def test_still_joint_has_exactly_zero_speed():
     qq = {"R_shoulder": q[:, 0], "R_elbow": np.full(24, 0.5), "R_wrist": np.zeros(24)}
     r = check_motion(cfg, t, qq)
     assert np.all(r.reserve[:, 0] == r.reserve[0, 0])          # same end (hi) at every frame
+
+
+def test_beta_test_example_gives_the_documented_result():
+    """BETA_TEST.md step 2 tells testers what to expect; keep it true."""
+    f = np.arange(1, 25)
+    el = np.where(f <= 7, (f - 1) / 6 * 145, 145.0)
+    r = check_motion(EXAMPLE, (f - 1) / 24, {"R_shoulder": np.zeros(24), "R_elbow": np.radians(el),
+                                              "R_wrist": np.zeros(24)}, frames=list(f))
+    assert "R_elbow: ligament, -7.1 at 7" in r.summary()
+    text = (EXAMPLE.parents[1] / "BETA_TEST.md").read_text(encoding="utf-8")
+    assert "R_elbow: ligament, -7.1 at 7" in text

@@ -52,6 +52,10 @@ run.set_user(Pendulum(), Limits(), ambac.MotionGenerator())
 result = run.beam_on(n_trials=1, duration=2.0 * u.s)
 ```
 
+## 名称について
+roitl(ロイル or ロイトゥル)で、正式名称は"Reach out Imagination to Life"でその頭文字より由来。asの由来は空想具現化より。
+例：import roitl as mf
+
 ## ライセンス
 
 Apache-2.0。詳しくは [LICENSE](LICENSE) と [NOTICE](NOTICE)。

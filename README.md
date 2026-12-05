@@ -6,7 +6,7 @@ AMBAC の物理 AI ツールキットの Python 側です。使う人が書く�
 - 刻み・試行・全体の終わりに呼ぶ処理 `StepAction` / `TrialAction` / `RunAction`
 - 実行の管理 `RunManager`（どのエンジンで回すかを選ぶ）
 
-重い計算（エンジンの中や 1 kHz で回る部分）は [ambac-cpp](../ambac-cpp)、センサーの受信や記録の道具は [ambac-rs](../ambac-rs) にあります。
+重い計算（エンジンの中や 1 kHz で回る部分）は [ambac-cpp](https://github.com/okamasaya/ambac-cpp)、センサーの受信や記録の道具は [ambac-rs](https://github.com/okamasaya/ambac-rs) にあります。
 
 > 状態：M0（骨組み）。API は変わります。
 

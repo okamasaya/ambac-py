@@ -122,8 +122,9 @@ class MotionReport:
 def speeds(t, q):
     """Joint speeds from angles by finite differences (spec v0.1, same formula in every language).
 
-    Interior frames: the 3-point derivative for uneven spacing, with h1 = t[i] - t[i-1], h2 = t[i+1] - t[i]:
-        v[i] = -h2 / (h1 (h1 + h2)) q[i-1] + (h2 - h1) / (h1 h2) q[i] + h1 / (h2 (h1 + h2)) q[i+1]
+    Interior frames: the 3-point derivative for uneven spacing, with h1 = t[i] - t[i-1], h2 = t[i+1] - t[i],
+    written with differences of q so that a joint that does not move gets exactly 0 (F193):
+        v[i] = (h1^2 (q[i+1] - q[i]) + h2^2 (q[i] - q[i-1])) / (h1 h2 (h1 + h2))
     First and last frame: one-sided, (q[1] - q[0]) / h and (q[-1] - q[-2]) / h.
     """
     t = np.asarray(t, float)
@@ -134,8 +135,7 @@ def speeds(t, q):
     v[-1] = (q[-1] - q[-2]) / h[-1]
     if len(t) > 2:
         h1, h2 = h[:-1, None], h[1:, None]
-        v[1:-1] = (-h2 / (h1 * (h1 + h2)) * q[:-2] + (h2 - h1) / (h1 * h2) * q[1:-1]
-                   + h1 / (h2 * (h1 + h2)) * q[2:])
+        v[1:-1] = (h1 * h1 * (q[2:] - q[1:-1]) + h2 * h2 * (q[1:-1] - q[:-2])) / (h1 * h2 * (h1 + h2))
     return v
 
 

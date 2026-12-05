@@ -9,5 +9,6 @@ from __future__ import annotations
 
 from .diagnostics import innovation_stats
 from .filters import num_jac, require_uc
+from .kinfit import kinematic_fit, sequential_fit
 
-__all__ = ["innovation_stats", "num_jac", "require_uc"]
+__all__ = ["innovation_stats", "kinematic_fit", "num_jac", "require_uc", "sequential_fit"]

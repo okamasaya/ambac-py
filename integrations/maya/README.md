@@ -21,20 +21,41 @@
 
 ## 入れ方
 
-1. 配布した zip（`ambac_maya_beta_*.zip`）を好きな場所に展開します（例：`C:\ambac`）。中は `plug-ins`、`scripts`、`examples` の 3 つです。フォルダの並びは変えないでください。
-2. Maya で「Windows > Settings/Preferences > Plug-in Manager」を開き、「Browse」で `plug-ins\ambac_check.py` を選びます。
-3. 自分のリグに合わせて `examples\arm_config.json` を書き換えます（下の「設定」）。
+1. 配った zip（`ambac_maya_beta_*.zip`）を好きな場所に展開します（例：`C:\ambac`）。中は `install_ambac.py`、`plug-ins`、`scripts`、`examples`、`tools` です。フォルダの並びは変えないでください。
+2. Maya を開き、`install_ambac.py` をビューポートにドラッグ＆ドロップします。
+   - プラグインが読み込まれ、「自動で読み込む」に印が付きます（次に Maya を開いたときも入っています）。
+   - メインメニューに **AMBAC** が出ます。
+3. キットを別の場所に動かしたときは、もう一度 `install_ambac.py` をドラッグしてください。
+
+ドラッグ＆ドロップが効かないときは、「Windows > Settings/Preferences > Plug-in Manager」の「Browse」で `plug-ins\ambac_check.py` を選び、「Auto load」に印を付けても同じです。
+
+## まず見本で試す
+
+新しいシーン（File > New Scene）で、メニューの **AMBAC > 見本で試す / Demo** を選びます（MEL なら `ambacCheck -demo;`）。
+右腕の 3 つのジョイント（`R_shoulder`・`R_elbow`・`R_wrist`）ができ、肘が 0.25 秒で 0°→145° 曲がる動きを調べます。肘が黄色、肩と手首が緑になり、Script Editor に `R_elbow: ligament, -7.1 at 7` と出れば正しく動いています。
 
 ## 使い方
+
+メニュー **AMBAC** から：
+
+| 項目 | すること |
+| --- | --- |
+| 動きを調べる / Check | 再生範囲を調べて色を付ける（設定は前に選んだ JSON。まだなら付属の `examples/arm_config.json`） |
+| 設定の JSON を選んで調べる… | 自分のリグ用の JSON を選んで調べる（選んだ JSON は覚えておきます） |
+| CSV に書き出す… | フレームごとの表を保存する |
+| 色を消す | 付けた色を消す |
+| キットのフォルダを開く | 設定の見本や手順書のある場所を開く |
 
 Script Editor（MEL）で：
 
 ```mel
+ambacCheck -demo;
 ambacCheck -config "C:/ambac/examples/arm_config.json";
 ambacCheck -config "C:/ambac/examples/arm_config.json" -start 1 -end 120 -csv "C:/ambac/result.csv";
 ambacCheck -config "C:/ambac/examples/arm_config.json" -clear;
 ```
 
+- `-config` を省くと付属の `examples/arm_config.json` を使います。
 - `-start`・`-end` を省くと、タイムスライダーの再生範囲を使います。
 - 結果の要約が Script Editor に出ます（関節ごとに、一番悪い判定、一番少ない余力［度］、そのフレーム）。
 - `-clear` で色を消します。
@@ -45,6 +66,16 @@ Python から使う場合：
 import maya.cmds as cmds
 cmds.ambacCheck(config="C:/ambac/examples/arm_config.json", csv="C:/ambac/result.csv")
 ```
+
+## 動作の確認（画面なし）
+
+Maya の Python（`mayapy`）で、キットが自分の Maya で動くかを一度で確かめられます。コマンドプロンプトで：
+
+```bat
+"C:\Program Files\Autodesk\Maya2025\bin\mayapy.exe" C:\ambac\ambac_maya_beta_0.0.2.dev0\tools\smoke_test.py
+```
+
+（`Maya2025` は自分の版に、キットの場所は展開した場所に読み替えてください。）最後の行が `SMOKE TEST: PASS` なら大丈夫です。`FAIL` のときは、出てきた文字を全部コピーして送ってください。
 
 ## 設定（JSON）
 

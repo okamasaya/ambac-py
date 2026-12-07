@@ -1,11 +1,15 @@
 """AMBAC motion check for Maya (beta).
 
-Load with Windows > Settings/Preferences > Plug-in Manager > Browse (this file). Then, in the Script Editor
-(MEL or Python):
+Install: drag install_ambac.py (in the kit's top folder) into the Maya viewport, or load this file with
+Windows > Settings/Preferences > Plug-in Manager > Browse. An "AMBAC" menu appears in the main menu bar.
 
+In the Script Editor (MEL or Python):
+
+    ambacCheck -demo;                                                   // example arm in a new scene + check
+    ambacCheck;                                                         // bundled examples/arm_config.json
     ambacCheck -config "C:/ambac/examples/arm_config.json";
     ambacCheck -config "C:/ambac/examples/arm_config.json" -start 1 -end 120 -csv "C:/ambac/result.csv";
-    ambacCheck -config "C:/ambac/examples/arm_config.json" -clear;    // remove the colours
+    ambacCheck -clear;                                                  // remove the colours
 
 Joints are coloured by their worst layer over the range: green = the servo can stop it in its range,
 yellow = needs the end stop (ligament), orange = the replaceable part (fuse) slips, red = hits the hard end.
@@ -17,33 +21,45 @@ import sys
 import maya.api.OpenMaya as om
 import maya.cmds as cmds
 
+VERSION = "0.2-beta"
+
 # the kit keeps the ambac_py package in ../scripts next to this folder
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_SCRIPTS = os.path.normpath(os.path.join(_HERE, "..", "scripts"))
+_KIT = os.path.normpath(os.path.join(_HERE, ".."))
+_SCRIPTS = os.path.join(_KIT, "scripts")
 if os.path.isdir(_SCRIPTS) and _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
+EXAMPLE_CONFIG = os.path.join(_KIT, "examples", "arm_config.json").replace("\\", "/")
 
 CMD = "ambacCheck"
+MENU = "ambacMainMenu"
+OPTVAR = "ambacConfigPath"
 
 
 def maya_useNewAPI():  # noqa: N802 - name required by Maya
     pass
 
 
+def _glue():
+    try:
+        from ambac_py.integrations import maya as am
+    except ImportError as exc:
+        raise RuntimeError("ambacCheck: cannot import ambac_py (" + str(exc) + "). Keep the kit's folders "
+                           "together; if numpy is missing: mayapy -m pip install numpy") from exc
+    return am
+
+
 class AmbacCheck(om.MPxCommand):
     def doIt(self, args):  # noqa: N802
         db = om.MArgDatabase(self.syntax(), args)
-        if not db.isFlagSet("-config"):
-            raise RuntimeError("ambacCheck: -config <path to the JSON> is required")
-        config = db.flagArgumentString("-config", 0)
-        try:
-            from ambac_py.integrations import maya as am
-        except ImportError as exc:
-            raise RuntimeError("ambacCheck: cannot import ambac_py (" + str(exc) + "). "
-                               "If numpy is missing: mayapy -m pip install numpy") from exc
+        config = db.flagArgumentString("-config", 0) if db.isFlagSet("-config") else EXAMPLE_CONFIG
+        am = _glue()
         if db.isFlagSet("-clear"):
             am.clear_colours(cmds, config)
             return
+        if db.isFlagSet("-demo"):
+            am.build_demo(cmds)
+            config = EXAMPLE_CONFIG
         start = db.flagArgumentDouble("-start", 0) if db.isFlagSet("-start") else None
         end = db.flagArgumentDouble("-end", 0) if db.isFlagSet("-end") else None
         csv_path = db.flagArgumentString("-csv", 0) if db.isFlagSet("-csv") else None
@@ -59,12 +75,96 @@ def _syntax():
     s.addFlag("-e", "-end", om.MSyntax.kDouble)
     s.addFlag("-csv", "-csvPath", om.MSyntax.kString)
     s.addFlag("-clr", "-clear")
+    s.addFlag("-dm", "-demo")
     return s
 
 
+def _creator():
+    return AmbacCheck()
+
+
+# --- menu (interactive Maya only) ---
+
+def _config():
+    if cmds.optionVar(exists=OPTVAR):
+        path = cmds.optionVar(query=OPTVAR)
+        if os.path.isfile(path):
+            return path
+    return EXAMPLE_CONFIG
+
+
+def _report(fn):
+    def run(*_):
+        try:
+            fn()
+        except Exception as exc:  # show it to the user instead of a silent menu click
+            om.MGlobal.displayError("ambacCheck: " + str(exc))
+    return run
+
+
+def _menu_demo():
+    cmds.ambacCheck(demo=True)
+
+
+def _menu_check():
+    cmds.ambacCheck(config=_config())
+
+
+def _menu_choose():
+    got = cmds.fileDialog2(fileMode=1, caption="AMBAC: 設定の JSON を選ぶ", fileFilter="JSON (*.json)",
+                           startingDirectory=os.path.dirname(_config()))
+    if got:
+        cmds.optionVar(stringValue=(OPTVAR, got[0]))
+        om.MGlobal.displayInfo("ambacCheck: config = " + got[0])
+        cmds.ambacCheck(config=got[0])
+
+
+def _menu_csv():
+    got = cmds.fileDialog2(fileMode=0, caption="AMBAC: CSV の保存先", fileFilter="CSV (*.csv)")
+    if got:
+        cmds.ambacCheck(config=_config(), csv=got[0])
+        om.MGlobal.displayInfo("ambacCheck: CSV -> " + got[0])
+
+
+def _menu_clear():
+    cmds.ambacCheck(config=_config(), clear=True)
+
+
+def _menu_folder():
+    path = _KIT
+    if sys.platform.startswith("win"):
+        os.startfile(path)  # noqa: S606 - opens Explorer on the kit folder
+    else:
+        import subprocess
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])
+
+
+def _add_menu():
+    if cmds.about(batch=True):
+        return
+    if cmds.menu(MENU, exists=True):
+        cmds.deleteUI(MENU)
+    cmds.menu(MENU, label="AMBAC", parent="MayaWindow", tearOff=True)
+    cmds.menuItem(label="見本で試す（新しいシーンで） / Demo", command=_report(_menu_demo))
+    cmds.menuItem(divider=True)
+    cmds.menuItem(label="動きを調べる / Check", command=_report(_menu_check))
+    cmds.menuItem(label="設定の JSON を選んで調べる… / Choose config…", command=_report(_menu_choose))
+    cmds.menuItem(label="CSV に書き出す… / Export CSV…", command=_report(_menu_csv))
+    cmds.menuItem(label="色を消す / Clear colours", command=_report(_menu_clear))
+    cmds.menuItem(divider=True)
+    cmds.menuItem(label="キットのフォルダを開く / Open kit folder", command=_report(_menu_folder))
+    cmds.menuItem(label="AMBAC motion check " + VERSION, enable=False)
+
+
 def initializePlugin(obj):  # noqa: N802
-    om.MFnPlugin(obj, "AMBAC", "0.1-beta", "Any").registerCommand(CMD, AmbacCheck, _syntax)
+    om.MFnPlugin(obj, "AMBAC", VERSION, "Any").registerCommand(CMD, _creator, _syntax)
+    try:
+        _add_menu()
+    except Exception as exc:  # the command still works without the menu
+        om.MGlobal.displayWarning("ambacCheck: could not add the AMBAC menu (" + str(exc) + ")")
 
 
 def uninitializePlugin(obj):  # noqa: N802
+    if not cmds.about(batch=True) and cmds.menu(MENU, exists=True):
+        cmds.deleteUI(MENU)
     om.MFnPlugin(obj).deregisterCommand(CMD)

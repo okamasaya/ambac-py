@@ -25,6 +25,8 @@ fit = ["iminuit>=2.30", "scipy>=1.11"]
 io = ["uproot>=5.4", "awkward>=2.6"]
 # MuJoCo adapter (pinned to the version used in simulation_AMBAC)
 mujoco = ["mujoco==4.1.0"]
+# viewer backend (spec/viewer_api.md): WebSocket server + rig + MuJoCo, CPU only
+server = ["websockets>=15,<18", "scipy>=1.11", "mujoco==4.1.0"]
 # estimation / ML (EKF step API, Markov chain, annealing)
 ml = ["UC_AutoMaiL>=0.4.1a3"]
 # C++ core (published from ambac-cpp)

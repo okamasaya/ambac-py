@@ -29,6 +29,17 @@ AMBAC の物理 AI ツールキットの Python 側です。使う人が書く�
 キーフレームの動きをフレームごとに調べ、関節が止まれるかで色分けします（L1 だけ）。使い方は [integrations/maya/README.md](integrations/maya/README.md)。
 テスター向けの zip は `python tools/make_maya_kit.py` で作れます（CI の `maya-kit` ジョブの成果物にもあります）。Python 3.11 以上（UC-AutoMaiL を使う部分は 3.12 以上）。
 
+## 3D ビューア用バックエンド（Qt などの画面から使う）
+
+リグ付きの 3D モデル（VRM / glTF / GLB、FBX は画面側で読んでボーン構造を送る）を、人体の部位表（de Leva 1996）で質量・慣性を付けた剛体の人型にして MuJoCo で動かし、ボーンの回転を WebSocket で画面に流します。画面側は物理を計算せず、受け取った回転をボーンに当てるだけです。物理エンジンの版上げ・差し替えはバックエンドの中だけで済みます。
+
+- 画面側との約束：[spec/viewer_api.md](spec/viewer_api.md)（JSON-RPC 2.0 over WebSocket、日本語）
+- 起動：`pip install -e ".[server]"` → `python -m ambac_py.server`（`AMBAC_SERVER_READY ws://127.0.0.1:8765` と 1 行出したら接続できる）
+- 画面なしの検証：`python -m ambac_py.server verify [model.vrm]`（エンジン契約・質量の合計・姿勢の往復・保持・脱力）。エンジンを上げたら必ず通す
+- 通信の見本：`python examples/viewer_client.py [model.vrm]`
+- 中身：`ambac_py.rig`（ボーン → エンジンに依存しない剛体モデル → MJCF）、`ambac_py.server`（セッション・WebSocket・検証）。CPU だけで動きます
+- 作る途中で失敗したこと：[spec/records/2026-12-09_F207-F211_viewer_backend.md](spec/records/2026-12-09_F207-F211_viewer_backend.md)
+
 ## エンジンとのつなぎ方（M2）
 
 コアはエンジンを直接 import せず、`ambac_py.engine.EngineAdapter` の約束事だけでつながります。
@@ -56,7 +67,7 @@ pytest
 python examples/pendulum.py
 ```
 
-追加の機能は extras で入れます：`fit`（iminuit）、`io`（uproot）、`mujoco`、`ml`（UC-AutoMaiL）、`native`（C++ の核）。
+追加の機能は extras で入れます：`fit`（iminuit）、`io`（uproot）、`mujoco`、`server`（ビューア用バックエンド）、`ml`（UC-AutoMaiL）、`native`（C++ の核）。
 
 ## 使い方の形
 

@@ -19,7 +19,8 @@ Conventions (all adapters):
 
 Required: ``load``, ``reset``, ``state``, ``apply``, ``step``.
 Optional (listed in ``capabilities``): ``mass_matrix`` and ``bias`` ("dynamics"), ``set_passive``
-("passive"), ``snapshot``/``restore`` ("snapshot"), ``clone`` ("clone"). The braking allocator needs
+("passive"), ``snapshot``/``restore`` ("snapshot"), ``clone`` ("clone"), ``root_pose`` ("floating_base": the model's free root body, outside the joint vectors).
+The braking allocator needs
 "dynamics"; the engine look-ahead needs "clone" (or "snapshot").
 """
 from __future__ import annotations
@@ -29,7 +30,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-CAPABILITIES = ("dynamics", "passive", "snapshot", "clone")
+CAPABILITIES = ("dynamics", "passive", "snapshot", "clone", "floating_base")
 
 
 @dataclass
@@ -104,6 +105,10 @@ class EngineAdapter(ABC):
     def clone(self) -> EngineAdapter:
         """An independent engine with the same model, state, torque and passive callback."""
         raise NotImplementedError(f"{type(self).__name__} has no 'clone' capability")
+
+    def root_pose(self):
+        """(position [m] (3,), orientation quaternion [x, y, z, w]) of the free root body, world frame."""
+        raise NotImplementedError(f"{type(self).__name__} has no 'floating_base' capability")
 
     # ---- helpers ----------------------------------------------------------------------------
     def torque_vector(self, torques) -> np.ndarray:

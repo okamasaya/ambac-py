@@ -102,6 +102,9 @@ class MujocoEngine(EngineAdapter):
         self._qa, self._va = np.array(qa), np.array(va)
         self._tau = np.zeros(len(self.names))
         self._body = body
+        free = [i for i in range(m.njnt) if int(m.jnt_type[i]) == int(mj.mjtJoint.mjJNT_FREE)]
+        self._free = int(m.jnt_qposadr[free[0]]) if free else None
+        self.capabilities = type(self).capabilities | ({"floating_base"} if free else set())
 
     @classmethod
     def attach(cls, model, data, names, joint_map: dict | None = None) -> MujocoEngine:
@@ -163,6 +166,13 @@ class MujocoEngine(EngineAdapter):
 
     def set_passive(self, fn) -> None:
         self._passive = fn
+
+    def root_pose(self):
+        if self._free is None:
+            return super().root_pose()
+        a = self._free
+        w, x, y, z = self.d.qpos[a + 3: a + 7]
+        return self.d.qpos[a: a + 3].copy(), np.array([x, y, z, w])
 
     def snapshot(self):
         return (copy.copy(self.d), self._tau.copy())

@@ -66,7 +66,34 @@ class Scene:
         return self.attrs.get(plug, 0.0)
 
     def setAttr(self, plug, value):  # noqa: N802
+        if plug.split(".")[0] not in self.joints:
+            raise RuntimeError(f"No object matches name: {plug}")
         self.attrs[plug] = value
+
+    # time slider and script jobs (live mode)
+    now, jobs = 1.0, {}
+
+    def currentTime(self, value=None, query=False):  # noqa: N802
+        if query:
+            return self.now
+        self.now = float(value)
+        for ev, cb in list(self.jobs.values()):
+            if ev == "timeChanged":
+                cb()
+
+    def scriptJob(self, event=None, killWithScene=False, exists=None, kill=None, force=False):  # noqa: N802, N803
+        if exists is not None:
+            return exists in self.jobs
+        if kill is not None:
+            del self.jobs[kill]
+            return None
+        self.jobs = dict(self.jobs)
+        n = max(self.jobs, default=0) + 1
+        self.jobs[n] = (event[0], event[1])
+        return n
+
+    def evalDeferred(self, fn):  # noqa: N802
+        fn()
 
     # UI and plugins
     def about(self, batch=False, **_):
@@ -239,6 +266,40 @@ def test_menu_items_run(maya):
     assert scene.attrs["R_elbow.overrideEnabled"] == 0
     mod._report(mod._menu_demo)()                               # error goes to displayError, not raised
     assert any("New Scene" in m for m in mod.om.MGlobal.log)
+
+
+def test_live_mode_follows_the_time_slider(maya):
+    scene, kit = maya
+    _install(kit)
+    scene.ambacCheck(demo=True, live=True)
+    assert len(scene.jobs) == 1
+    colour = lambda: scene.attrs["R_elbow.overrideColor"]  # noqa: E731
+    scene.currentTime(1)
+    assert colour() == am.COLOURS["control"]               # still at frame 1
+    scene.currentTime(7)
+    assert colour() == am.COLOURS["ligament"]              # the frame named in BETA_TEST.md
+    scene.currentTime(500)                                 # past the range: last checked frame
+    assert colour() in am.COLOURS.values()
+    scene.ambacCheck(live=True)                            # again: still only one job
+    assert len(scene.jobs) == 1
+    scene.joints.remove("R_wrist")                         # a joint is deleted: live stops by itself
+    scene.currentTime(2)
+    assert scene.jobs == {} and any("live stopped" in m for m in scene.module.om.MGlobal.log)
+    scene.joints.append("R_wrist")
+    scene.ambacCheck(live=True)
+    scene.ambacCheck(clear=True)                           # clear stops it too
+    assert scene.jobs == {}
+    scene.ambacCheck(live=True)
+    scene.unloadPlugin("ambac_check")                      # and so does unloading
+    assert scene.jobs == {}
+
+
+def test_frame_index():
+    import numpy as np
+    from ambac_py.motion_check import check_motion
+    r = check_motion(str(ROOT / "integrations/maya/examples/arm_config.json"), [0, 1 / 24, 2 / 24],
+                     np.zeros((3, 3)), frames=[10, 11, 12])
+    assert [am.frame_index(r, f) for f in (0, 10, 11.4, 12, 99)] == [0, 0, 1, 2, 2]
 
 
 def test_smoke_test_and_installer_compile():

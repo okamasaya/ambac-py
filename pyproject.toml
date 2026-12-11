@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ambac-py"
-version = "0.0.2.dev0"
+version = "0.0.3.dev0"
 description = "AMBAC physical-AI toolkit: Geant4-style user classes for body limits, braking allocation and real-time calibration (Python API)"
 readme = "README.md"
 license = "Apache-2.0"

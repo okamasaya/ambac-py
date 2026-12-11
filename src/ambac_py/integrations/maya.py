@@ -106,3 +106,27 @@ def build_demo(cmds):
                              inTangentType="linear", outTangentType="linear")
     cmds.select(clear=True)
     return [n for n, _ in DEMO_JOINTS]
+
+
+# --- live mode: colour by the layer of the current frame (the plugin calls this on every time change) ---
+
+def frame_index(report, frame) -> int:
+    """Row of the report for a Maya frame; frames outside the checked range use the nearest end."""
+    fr = report.frames or list(range(len(report.t)))
+    f = int(round(float(frame)))
+    if f <= fr[0]:
+        return 0
+    if f >= fr[-1]:
+        return len(fr) - 1
+    return fr.index(f) if f in fr else min(range(len(fr)), key=lambda i: abs(fr[i] - f))
+
+
+def colour_frame(cmds, report, frame):
+    """Colour each joint by its layer at this frame (not the worst over the range). Returns {joint: layer}."""
+    row = report.layer[frame_index(report, frame)]
+    out = {}
+    for name, layer in zip(report.names, row):
+        cmds.setAttr(f"{name}.overrideEnabled", 1)
+        cmds.setAttr(f"{name}.overrideColor", COLOURS[layer])
+        out[name] = layer
+    return out

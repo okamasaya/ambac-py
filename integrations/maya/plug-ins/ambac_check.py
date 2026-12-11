@@ -9,7 +9,8 @@ In the Script Editor (MEL or Python):
     ambacCheck;                                                         // bundled examples/arm_config.json
     ambacCheck -config "C:/ambac/examples/arm_config.json";
     ambacCheck -config "C:/ambac/examples/arm_config.json" -start 1 -end 120 -csv "C:/ambac/result.csv";
-    ambacCheck -clear;                                                  // remove the colours
+    ambacCheck -live;                                                   // colours follow the time slider
+    ambacCheck -clear;                                                  // remove the colours (and stop -live)
 
 Joints are coloured by their worst layer over the range: green = the servo can stop it in its range,
 yellow = needs the end stop (ligament), orange = the replaceable part (fuse) slips, red = hits the hard end.
@@ -21,7 +22,7 @@ import sys
 import maya.api.OpenMaya as om
 import maya.cmds as cmds
 
-VERSION = "0.2-beta"
+VERSION = "0.3-beta"
 
 # the kit keeps the ambac_py package in ../scripts next to this folder
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -34,6 +35,7 @@ EXAMPLE_CONFIG = os.path.join(_KIT, "examples", "arm_config.json").replace("\\",
 CMD = "ambacCheck"
 MENU = "ambacMainMenu"
 OPTVAR = "ambacConfigPath"
+_LIVE = {"job": None, "report": None}     # live mode: the scriptJob and the report it shows
 
 
 def maya_useNewAPI():  # noqa: N802 - name required by Maya
@@ -55,6 +57,7 @@ class AmbacCheck(om.MPxCommand):
         config = db.flagArgumentString("-config", 0) if db.isFlagSet("-config") else EXAMPLE_CONFIG
         am = _glue()
         if db.isFlagSet("-clear"):
+            _stop_live()
             am.clear_colours(cmds, config)
             return
         if db.isFlagSet("-demo"):
@@ -63,7 +66,11 @@ class AmbacCheck(om.MPxCommand):
         start = db.flagArgumentDouble("-start", 0) if db.isFlagSet("-start") else None
         end = db.flagArgumentDouble("-end", 0) if db.isFlagSet("-end") else None
         csv_path = db.flagArgumentString("-csv", 0) if db.isFlagSet("-csv") else None
-        report = am.run(cmds, config, start=start, end=end, csv_path=csv_path)
+        live = db.isFlagSet("-live")
+        _stop_live()
+        report = am.run(cmds, config, start=start, end=end, csv_path=csv_path, colour=not live)
+        if live:
+            _start_live(am, report)
         om.MGlobal.displayInfo("ambacCheck\n" + report.summary())
         self.setResult(report.summary())
 
@@ -76,7 +83,34 @@ def _syntax():
     s.addFlag("-csv", "-csvPath", om.MSyntax.kString)
     s.addFlag("-clr", "-clear")
     s.addFlag("-dm", "-demo")
+    s.addFlag("-lv", "-live")
     return s
+
+
+# --- live mode: recolour on every time change from the report computed once ---
+
+def _stop_live():
+    job = _LIVE["job"]
+    if job is not None and cmds.scriptJob(exists=job):
+        cmds.scriptJob(kill=job, force=True)
+    _LIVE["job"] = _LIVE["report"] = None
+
+
+def _start_live(am, report):
+    _LIVE["report"] = report
+
+    def on_time(*_):
+        if _LIVE["report"] is None:
+            return
+        try:
+            am.colour_frame(cmds, _LIVE["report"], cmds.currentTime(query=True))
+        except Exception as exc:  # e.g. a joint was deleted: stop instead of failing on every frame
+            _LIVE["report"] = None
+            cmds.evalDeferred(_stop_live)  # not from inside the job's own callback
+            om.MGlobal.displayWarning("ambacCheck -live stopped: " + str(exc))
+
+    _LIVE["job"] = cmds.scriptJob(event=["timeChanged", on_time], killWithScene=True)
+    on_time()
 
 
 def _creator():
@@ -119,6 +153,12 @@ def _menu_choose():
         cmds.ambacCheck(config=got[0])
 
 
+def _menu_live():
+    cmds.ambacCheck(config=_config(), live=True)
+    om.MGlobal.displayInfo("ambacCheck: live; colours follow the time slider. After editing keys, "
+                           "choose Live again. Clear colours stops it.")
+
+
 def _menu_csv():
     got = cmds.fileDialog2(fileMode=0, caption="AMBAC: CSV の保存先", fileFilter="CSV (*.csv)")
     if got:
@@ -149,6 +189,7 @@ def _add_menu():
     cmds.menuItem(divider=True)
     cmds.menuItem(label="動きを調べる / Check", command=_report(_menu_check))
     cmds.menuItem(label="設定の JSON を選んで調べる… / Choose config…", command=_report(_menu_choose))
+    cmds.menuItem(label="タイムラインで色を追う / Live", command=_report(_menu_live))
     cmds.menuItem(label="CSV に書き出す… / Export CSV…", command=_report(_menu_csv))
     cmds.menuItem(label="色を消す / Clear colours", command=_report(_menu_clear))
     cmds.menuItem(divider=True)
@@ -165,6 +206,7 @@ def initializePlugin(obj):  # noqa: N802
 
 
 def uninitializePlugin(obj):  # noqa: N802
+    _stop_live()
     if not cmds.about(batch=True) and cmds.menu(MENU, exists=True):
         cmds.deleteUI(MENU)
     om.MFnPlugin(obj).deregisterCommand(CMD)

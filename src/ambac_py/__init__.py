@@ -14,7 +14,7 @@ from .motion import MotionGenerator
 from .actions import RunAction, StepAction, TrialAction
 from .run import RunManager, RunResult
 
-__version__ = "0.0.2.dev0"
+__version__ = "0.0.3.dev0"
 
 __all__ = [
     "units",

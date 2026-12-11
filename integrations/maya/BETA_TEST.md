@@ -7,19 +7,24 @@
 - Maya の版（例：2025.3）と OS（Windows 11 など）
 - numpy が入っていたか（入れた場合は、その方法）
 
-## 1. 読み込み
+## 1. 入れる
 
-- [ ] Plug-in Manager で `plug-ins/ambac_check.py` を読み込めた
+- [ ] zip を展開し、`install_ambac.py` を Maya のビューポートにドラッグ＆ドロップした
+- [ ] メインメニューに **AMBAC** が出た
 - [ ] Script Editor に赤いエラーが出なかった（出たら全文をコピー）
+- [ ] （できれば）Maya を一度閉じて開き直しても **AMBAC** メニューが出た
+- [ ] （できれば）README の「動作の確認（画面なし）」の `smoke_test.py` を回し、最後の行が `SMOKE TEST: PASS` だった
 
-## 2. 付属の例で動かす
+## 2. 付属の見本で動かす
 
-付属の `examples/arm_config.json` は関節名が `R_shoulder`・`R_elbow`・`R_wrist` です。同じ名前のジョイントを 3 つ作り（親子にしなくてもかまいません）、肘（`R_elbow` の rotateY）に、1 フレーム目 0°、7 フレーム目 145° のキーを打ち（24 fps で 0.25 秒、接線は linear）、再生範囲を 1〜24 にしてください。
+新しいシーン（File > New Scene）で、**AMBAC > 見本で試す / Demo** を選んでください（MEL なら `ambacCheck -demo;`）。
+`R_shoulder`・`R_elbow`・`R_wrist` の 3 つのジョイントができ、肘（`R_elbow` の rotateY）に 1 フレーム目 0°、7 フレーム目 145° のキー（24 fps で 0.25 秒、linear）が打たれ、再生範囲が 1〜24 になります。
 
-- [ ] `ambacCheck -config ".../examples/arm_config.json";` で要約が出た
+- [ ] 要約が出た
 - [ ] 肘のジョイントが黄色になった（要約は「R_elbow: ligament, -7.1 at 7」のはず）。肩と手首は緑のはず
-- [ ] `-csv` で表が出せて、Excel などで開けた
-- [ ] `-clear` で色が消えた
+- [ ] **AMBAC > CSV に書き出す…** で表が出せて、Excel などで開けた
+- [ ] **AMBAC > 色を消す** で色が消えた
+- [ ] （任意）同じ動きを自分の手で作っても同じ結果になった：3 つのジョイントを作り、上のとおりキーを打って **AMBAC > 動きを調べる**
 
 ## 3. 自分のリグで試す
 
@@ -36,8 +41,8 @@
 
 ```text
 環境：Maya ____ / OS ____ / numpy ____
-1 読み込み：OK / NG（エラー全文）
-2 例：要約 OK/NG、色 OK/NG、CSV OK/NG、clear OK/NG
+1 入れる：OK / NG（エラー全文）、メニュー OK/NG、再起動後 OK/NG、smoke_test PASS/FAIL/未実施
+2 見本：要約 OK/NG、色 OK/NG、CSV OK/NG、clear OK/NG
 3 自分のリグ：関節 __ 個、__ フレーム、__ 秒。おかしいと思った場面：フレーム __、関節 __、理由 __
 4 使い勝手：
 ```

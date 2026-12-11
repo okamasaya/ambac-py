@@ -77,3 +77,32 @@ def run(cmds, config, start=None, end=None, csv_path=None, colour=True):
     if csv_path:
         report.to_csv(csv_path)
     return report
+
+
+# --- the demo scene of BETA_TEST.md step 2 (three joints, elbow 0 -> 145 deg in frames 1-7 at 24 fps) ---
+DEMO_JOINTS = (("R_shoulder", (0.0, 15.0, 0.0)), ("R_elbow", (3.0, 15.0, 0.0)), ("R_wrist", (6.0, 15.0, 0.0)))
+DEMO_KEYS = {("R_elbow", "rotateY"): ((1, 0.0), (7, 145.0))}
+DEMO_RANGE = (1, 24)
+
+
+def build_demo(cmds):
+    """Make the example arm in the current scene. Refuses if joints of the same names already exist,
+    so nothing of the user's is overwritten (use File > New Scene first)."""
+    taken = [n for n, _ in DEMO_JOINTS if cmds.objExists(n)]
+    if taken:
+        raise ValueError("the scene already has " + ", ".join(taken) +
+                         "; open a new scene (File > New Scene) and run the demo again")
+    cmds.currentUnit(time="film")                       # 24 fps
+    cmds.playbackOptions(minTime=DEMO_RANGE[0], maxTime=DEMO_RANGE[1],
+                         animationStartTime=DEMO_RANGE[0], animationEndTime=DEMO_RANGE[1])
+    cmds.select(clear=True)
+    for name, pos in DEMO_JOINTS:
+        made = cmds.joint(name=name, position=pos)
+        if made != name:
+            raise ValueError(f"could not name the joint {name!r} (Maya made {made!r})")
+    for (name, attr), keys in DEMO_KEYS.items():
+        for frame, value in keys:
+            cmds.setKeyframe(name, attribute=attr, time=frame, value=value,
+                             inTangentType="linear", outTangentType="linear")
+    cmds.select(clear=True)
+    return [n for n, _ in DEMO_JOINTS]

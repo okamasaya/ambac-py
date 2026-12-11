@@ -1,0 +1,247 @@
+"""The Maya plugin file, installer and demo, run against a fake Maya (maya.cmds + maya.api.OpenMaya).
+
+Real Maya is not available in CI; these catch layout, flag and glue mistakes before a tester does.
+The real-Maya check is integrations/maya/tools/smoke_test.py (run with mayapy).
+"""
+import importlib.util
+import subprocess
+import sys
+import types
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from ambac_py.integrations import maya as am
+
+ROOT = Path(__file__).resolve().parents[1]
+EXPECT = "R_elbow: ligament, -7.1 at 7"
+
+
+class Scene:
+    """maya.cmds calls used by the plugin, the glue, the installer and the smoke test."""
+
+    def __init__(self):
+        self.attrs, self.keys, self.joints = {}, {}, []
+        self.time_unit, self.rng, self.optvars, self.plugins, self.menus = "film", [1.0, 48.0], {}, {}, []
+        self.commands = {}
+
+    # units, time range
+    def currentUnit(self, query=False, time=None, angle=None):  # noqa: N802
+        if query:
+            return self.time_unit if time else "deg"
+        if time:
+            self.time_unit = time
+
+    def playbackOptions(self, query=False, minTime=None, maxTime=None, **_):  # noqa: N802, N803
+        if query:
+            return self.rng[0] if minTime else self.rng[1]
+        self.rng = [float(minTime), float(maxTime)]
+
+    # scene
+    def objExists(self, name):  # noqa: N802
+        node = name.split(".")[0]
+        return node in self.joints and ("." not in name or name.split(".")[1].startswith(("rotate", "over")))
+
+    def select(self, clear=False):
+        pass
+
+    def joint(self, name, position):
+        self.joints.append(name)
+        return name
+
+    def setKeyframe(self, node, attribute, time, value, **_):  # noqa: N802
+        self.keys.setdefault(f"{node}.{attribute}", []).append((float(time), float(value)))
+        self.keys[f"{node}.{attribute}"].sort()
+
+    def getAttr(self, plug, time=None):  # noqa: N802
+        if plug in self.keys:                                   # linear tangents
+            k = self.keys[plug]
+            if time is None or time <= k[0][0]:
+                return k[0][1]
+            for (t0, v0), (t1, v1) in zip(k, k[1:]):
+                if time <= t1:
+                    return v0 + (v1 - v0) * (time - t0) / (t1 - t0)
+            return k[-1][1]
+        return self.attrs.get(plug, 0.0)
+
+    def setAttr(self, plug, value):  # noqa: N802
+        self.attrs[plug] = value
+
+    # UI and plugins
+    def about(self, batch=False, **_):
+        return self.batch
+
+    def optionVar(self, exists=None, query=None, stringValue=None):  # noqa: N803
+        if stringValue:
+            self.optvars[stringValue[0]] = stringValue[1]
+        return exists in self.optvars if exists else self.optvars.get(query)
+
+    def menu(self, name, exists=False, **kw):
+        if exists:
+            return name in self.menus
+        self.menus.append(name)
+
+    def menuItem(self, **kw):  # noqa: N802
+        pass
+
+    def deleteUI(self, name):  # noqa: N802
+        self.menus.remove(name)
+
+    def pluginInfo(self, name, query=False, loaded=False, path=False, edit=False, autoload=None):  # noqa: N802
+        if edit:
+            self.autoload = (name, autoload)
+            return None
+        stem = Path(name).stem
+        if loaded:
+            return stem in self.plugins
+        return self.plugins[stem]
+
+    def loadPlugin(self, path):  # noqa: N802
+        spec = importlib.util.spec_from_file_location("ambac_check_plugin", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.initializePlugin(object())
+        self.plugins[Path(path).stem] = str(path).replace("\\", "/")
+        self.module = mod
+
+    def unloadPlugin(self, name, force=False):  # noqa: N802
+        self.module.uninitializePlugin(object())
+        del self.plugins[name]
+
+    def __getattr__(self, cmd):                                 # registered commands: cmds.ambacCheck(**flags)
+        if cmd in self.commands:
+            cls, syntax = self.commands[cmd]
+            def call(**flags):
+                inst = cls()
+                inst.syntax = lambda: syntax
+                inst.doIt(flags)
+                return getattr(inst, "result", None)
+            return call
+        raise AttributeError(cmd)
+
+
+def fake_openmaya(scene):
+    om = types.ModuleType("maya.api.OpenMaya")
+
+    class MSyntax:
+        kString, kDouble = "s", "d"
+
+        def __init__(self):
+            self.flags = {}
+
+        def addFlag(self, short, long, kind=None):  # noqa: N802
+            self.flags[long.lstrip("-")] = (short.lstrip("-"), kind)
+
+    class MArgDatabase:
+        def __init__(self, syntax, args):
+            self.s = syntax                                     # Maya takes short or long flag names
+            self.a = {self._long(k): v for k, v in args.items()}
+
+        def _long(self, name):
+            n = name.lstrip("-")
+            if n in self.s.flags:
+                return n
+            longs = [k for k, v in self.s.flags.items() if v[0] == n]
+            assert longs, f"unknown flag {name}"
+            return longs[0]
+
+        def isFlagSet(self, name):  # noqa: N802
+            return self._long(name) in self.a
+
+        def flagArgumentString(self, name, i):  # noqa: N802
+            assert self.s.flags[self._long(name)][1] == "s"
+            return str(self.a[self._long(name)])
+
+        def flagArgumentDouble(self, name, i):  # noqa: N802
+            assert self.s.flags[self._long(name)][1] == "d"
+            return float(self.a[self._long(name)])
+
+    class MPxCommand:
+        def setResult(self, r):  # noqa: N802
+            self.result = r
+
+    class MFnPlugin:
+        def __init__(self, obj, *a):
+            pass
+
+        def registerCommand(self, name, creator, syntax):  # noqa: N802
+            scene.commands[name] = (lambda: creator(), syntax())
+
+        def deregisterCommand(self, name):  # noqa: N802
+            del scene.commands[name]
+
+    class MGlobal:
+        log = []
+        displayInfo = displayWarning = displayError = staticmethod(lambda m: MGlobal.log.append(m))  # noqa: N815
+
+    om.MSyntax, om.MArgDatabase, om.MPxCommand, om.MFnPlugin, om.MGlobal = (
+        MSyntax, MArgDatabase, MPxCommand, MFnPlugin, MGlobal)
+    return om
+
+
+@pytest.fixture(params=[False, True], ids=["ui", "batch"])
+def maya(request, monkeypatch, tmp_path):
+    """A fake Maya, and the kit unpacked from the zip (so the test sees what the students get)."""
+    scene = Scene()
+    scene.batch = request.param
+    pkg, api = types.ModuleType("maya"), types.ModuleType("maya.api")
+    pkg.cmds, pkg.api, api.OpenMaya = scene, api, fake_openmaya(scene)
+    for name, mod in {"maya": pkg, "maya.cmds": scene, "maya.api": api, "maya.api.OpenMaya": api.OpenMaya}.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    subprocess.run([sys.executable, str(ROOT / "tools" / "make_maya_kit.py"), str(tmp_path)], check=True)
+    (z,) = tmp_path.glob("ambac_maya_beta_*.zip")
+    zipfile.ZipFile(z).extractall(tmp_path / "x")
+    (kit,) = (tmp_path / "x").iterdir()
+    return scene, kit
+
+
+def _install(kit):
+    spec = importlib.util.spec_from_file_location("install_ambac", kit / "install_ambac.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.onMayaDroppedPythonFile()                               # what Maya calls on drag and drop
+    return mod
+
+
+def test_install_then_demo_gives_the_documented_result(maya):
+    scene, kit = maya
+    _install(kit)
+    assert scene.plugins["ambac_check"].endswith("plug-ins/ambac_check.py")
+    assert scene.autoload[1] is True
+    assert scene.menus == ([] if scene.batch else ["ambacMainMenu"])
+    summary = scene.ambacCheck(demo=True)
+    assert EXPECT in summary
+    assert scene.rng == [1.0, 24.0] and scene.time_unit == "film"
+    assert scene.attrs["R_elbow.overrideColor"] == am.COLOURS["ligament"]
+    assert scene.attrs["R_shoulder.overrideColor"] == am.COLOURS["control"]
+    csv = kit / "out.csv"
+    scene.ambacCheck(csv=str(csv), start=1, end=24)
+    assert len(csv.read_text(encoding="utf-8").splitlines()) == 1 + 24 * 3
+    scene.ambacCheck(clear=True)
+    assert scene.attrs["R_elbow.overrideEnabled"] == 0
+    with pytest.raises(ValueError, match="New Scene"):
+        scene.ambacCheck(demo=True)                             # never overwrites existing joints
+    _install(kit)                                               # dragging in twice is harmless
+    scene.unloadPlugin("ambac_check")
+    assert scene.menus == [] and "ambacCheck" not in scene.commands
+
+
+def test_menu_items_run(maya):
+    scene, kit = maya
+    if scene.batch:
+        pytest.skip("no menu in batch mode")
+    _install(kit)
+    mod = scene.module
+    mod._report(mod._menu_demo)()
+    assert scene.attrs["R_elbow.overrideColor"] == am.COLOURS["ligament"]
+    mod._report(mod._menu_clear)()
+    assert scene.attrs["R_elbow.overrideEnabled"] == 0
+    mod._report(mod._menu_demo)()                               # error goes to displayError, not raised
+    assert any("New Scene" in m for m in mod.om.MGlobal.log)
+
+
+def test_smoke_test_and_installer_compile():
+    for p in ("integrations/maya/tools/smoke_test.py", "integrations/maya/install_ambac.py"):
+        compile((ROOT / p).read_text(encoding="utf-8"), p, "exec")
+    assert EXPECT in (ROOT / "integrations/maya/tools/smoke_test.py").read_text(encoding="utf-8")

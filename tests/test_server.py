@@ -24,7 +24,7 @@ def _locals(s, q):
 
 def test_hello_and_engines():
     s = Session()
-    assert s.hello({"protocol": "0.1"})["protocol"] == "0.1"
+    assert s.hello({"protocol": "0.1"})["protocol"] == "0.2"   # 0.x clients stay compatible
     with pytest.raises(ApiError):
         s.hello({"protocol": "1.0"})
     names = [e["name"] for e in s.engine_list()["engines"]]
@@ -66,7 +66,11 @@ def test_track_target_and_frame():
 def test_free_root_falls_and_reports_hips_translation():
     s = _session(root="free")
     s.set_mode({"mode": "limp"})
-    s.sim_step({"n": 500})
+    # Since the feet have heels (F214) a straight-kneed limp body balances like a statue, so tip it
+    # forward by 20 deg first (about the hips; the body frame's x axis is world x here).
+    a = np.radians(20) / 2
+    s.sim_reset({"root": {"rot": [np.sin(a), 0.0, 0.0, np.cos(a)]}})
+    s.sim_step({"n": 800})
     f = s.pose_frame()
     hips = s.rig.sim[0]
     assert f["root"]["pos"][1] < 0.95 - 0.05
@@ -135,7 +139,7 @@ def test_websocket_roundtrip():
                     if msg.get("id") == i:
                         return msg
                     got.append(msg)
-            assert (await call(1, "server.hello"))["result"]["protocol"] == "0.1"
+            assert (await call(1, "server.hello"))["result"]["protocol"] == "0.2"
             r = await call(2, "model.load", {"skeleton": rig.t_pose_skeleton()})
             assert len(r["result"]["joints"]) == 49
             assert (await call(3, "nope"))["error"]["code"] == -32601
@@ -152,3 +156,33 @@ def test_websocket_roundtrip():
     frames = [m["params"] for m in got if m.get("method") == "pose.frame"]
     assert frames[-1]["t"] > 0 and "leftUpperArm" in frames[-1]["bones"]
     assert any(m.get("error", {}).get("code") == -32700 for m in got)
+
+
+def test_pose_set_clamps_and_still_checks():
+    """Protocol 0.2: pose.set places the pose at once, clamped; check.stand / check.hold read it."""
+    s = _session()
+    q = {"leftUpperArm.z": np.radians(-150), "leftLowerArm.y": np.radians(-60)}
+    r = s.pose_set({"bones": _locals(s, q)})
+    assert r["clamped"] == ["leftUpperArm.z"]
+    st = dict(zip(s.names, s.eng.state().q))
+    assert st["leftUpperArm.z"] == pytest.approx(np.radians(-90), abs=1e-6)
+    assert st["leftLowerArm.y"] == pytest.approx(np.radians(-60), abs=1e-6)
+    r = s.pose_set({"bones": _locals(s, q), "clamp": False})
+    assert r["clamped"] == []
+    # T-pose stands on both feet; one leg raised it does not, until the trunk leans over the foot
+    s.pose_set({"bones": _locals(s, {})})
+    a = s.check_stand()
+    assert a["standing"] and set(a["contacts"]) == {"mixamorig:LeftFoot", "mixamorig:RightFoot"}
+    one = {"leftUpperLeg.x": -1.2, "leftLowerLeg.x": 1.2}
+    s.pose_set({"bones": _locals(s, one)})
+    assert not s.check_stand()["standing"]
+    s.pose_set({"bones": _locals(s, {**one, "spine.z": 0.4, "chest.z": 0.4})})
+    assert s.check_stand()["standing"]
+    h = s.check_hold()
+    assert h["ok"] and 0 < h["worst"]["ratio"] < 1
+    s.limits_set({"joints": {"leftUpperArm.z": {"torque": 1.0}}})
+    s.pose_set({"bones": _locals(s, {})})
+    h = s.check_hold({"use": "target"})
+    assert not h["ok"] and h["worst"]["name"] == "leftUpperArm.z" and h["worst"]["ratio"] > 1
+    with pytest.raises(ApiError):
+        s.check_stand({"use": "nope"})

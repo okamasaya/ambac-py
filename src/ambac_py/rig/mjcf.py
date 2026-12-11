@@ -43,6 +43,21 @@ def _capsule(rig, s, hscale):
     return r, a, b
 
 
+def heel(rig, s, hscale):
+    """Heel sphere of a foot segment: (radius, centre in the bone frame). The foot capsule runs from the
+    ankle towards the toes and slopes down, so only its front end reaches the sole; without a heel the
+    body stands on its toes and tips backwards (F214). The heel sits 2.5 % of the height behind the
+    ankle, with its bottom at the level of the capsule's front end in the rest pose."""
+    r, _, b = _capsule(rig, s, hscale)
+    bone = rig.bones[s.bone]
+    sole_c = bone.P + bone.W @ b                              # front end centre, world (rest)
+    back = -rig.F[:, 2] * (0.025 * rig.height)
+    up = rig.F[:, 1]
+    c = bone.P + back
+    c = c - up * ((c - sole_c) @ up)                          # same height as the front end centre
+    return r, bone.W.T @ (c - bone.P)
+
+
 def floor_height(rig) -> float:
     """Floor level [m]: y = 0, lowered if the rest pose's collision shapes reach below it (so the model
     starts touching the floor, not inside it)."""
@@ -90,6 +105,9 @@ def to_mjcf(rig, dt: float = 1e-3, integrator: str = "implicitfast", gravity: fl
             else:
                 _, a, bpt = _capsule(rig, s, hscale)
                 out.append(f'{ind}  <geom type="capsule" size="{r:.6g}" fromto="{_f(a)} {_f(bpt)}" mass="0"/>')
+                if s.kind == "foot":
+                    rh, ch = heel(rig, s, hscale)
+                    out.append(f'{ind}  <geom type="sphere" size="{rh:.6g}" pos="{_f(ch)}" mass="0"/>')
         for k in kids.get(nm, []):
             out.append(emit(k, depth + 1))
         out.append(f"{ind}</body>")

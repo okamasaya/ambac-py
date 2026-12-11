@@ -14,8 +14,10 @@ from scipy.spatial.transform import Rotation as R
 from scipy.spatial.transform import Slerp
 
 from .. import __version__, braking, engine as engines, rig as rigmod
+from ..rig import statics
+from ..rig.mjcf import floor_height
 
-PROTOCOL = "0.1"
+PROTOCOL = "0.2"
 MODES = ("limp", "hold", "track")
 FIELDS = ("pose", "joints", "checks")
 LEVEL = {"control": "ok", "ligament": "warn", "fuse": "warn", "over": "over"}
@@ -532,6 +534,57 @@ class Session:
             raise ApiError(BAD_PARAMS, "method must be 'l1' or 'lookahead'")
         summ = {k: sum(r["level"] == k for r in rows) for k in ("ok", "warn", "over")}
         return {"t": float(s.t), "method": method, "delay": delay, "joints": rows, "summary": summ}
+
+    # ---- still poses (protocol 0.2) -------------------------------------------------------------
+    def pose_set(self, params):
+        """Put the body in a pose at once (no dynamics), clamped to the ranges unless clamp is false."""
+        self._require()
+        bones = params.get("bones") or {}
+        root = params.get("root") or {}
+        clamp = bool(params.get("clamp", True))
+        rr = _quat(root["rot"], "root.rot") if ("rot" in root and self.rig.root == "fixed") else None
+        prev = dict(zip(self.names, self.target))
+        base = self.rig.local_rotations(self.rig.world_rotations(prev))
+        base.update({b: _quat(v, f"bones.{b}") for b, v in bones.items() if b in self.rig.bones})
+        Rr = None if rr is None else R.from_quat(rr).as_matrix()
+        q = self.rig.angles_from_locals(base, Rr, prev=prev)
+        clamped = []
+        if clamp:
+            qc = self.rig.clamp(q)
+            clamped = sorted(n for n in q if abs(qc[n] - q[n]) > 1e-9)
+            q = qc
+        self.eng.reset({k: (float(v), 0.0) for k, v in q.items()})
+        self.target = self._qvec(q)
+        self.clip = None
+        loc = self.rig.local_rotations(self.rig.world_rotations(q))
+        return {"t": self.t, "clamped": clamped,
+                "bones": {b: [float(x) for x in v] for b, v in loc.items()}}
+
+    def _still_q(self, params) -> dict:
+        use = (params or {}).get("use", "state")
+        if use == "state":
+            return dict(zip(self.names, (float(x) for x in self.eng.state().q)))
+        if use == "target":
+            return dict(zip(self.names, (float(x) for x in self.target)))
+        raise ApiError(BAD_PARAMS, "use must be 'state' or 'target'")
+
+    def check_stand(self, params=None):
+        """Set the posed body down on the floor: is its CoM over the support polygon?"""
+        self._require()
+        q = self._still_q(params)
+        tol = float((params or {}).get("tol", 0.01))
+        if not (np.isfinite(tol) and 0 < tol <= 0.1):
+            raise ApiError(BAD_PARAMS, "tol must be in (0, 0.1] m")
+        fl = floor_height(self.rig) if self.rig.floor else 0.0
+        return statics.stand(self.rig, q, floor=fl, tol=tol)
+
+    def check_hold(self, params=None):
+        """Gravity torque each joint needs to keep the pose (hips held), against its torque limit."""
+        self._require()
+        q = self._still_q(params)
+        out = statics.hold(self.rig, q)
+        out["t"] = self.t
+        return out
 
     # ---- verification ---------------------------------------------------------------------------
     def verify_run(self, params=None):

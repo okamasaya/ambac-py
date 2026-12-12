@@ -4,7 +4,7 @@
 2026-12-11 から、画面側の本線は Godot 4 のポーズアプリ（simulation_AMBAC `apps/ambac-app/`）です。Qt のフロント（ChatGPT 担当）は止め、この約束の検証相手としてだけ残します。下の Qt の記述は、Qt で作るときの参考として残しています。
 フロントはこの文書だけを見て作れるように書いています。バックエンドの中身（物理エンジンの種類や版）が変わっても、この約束は変えません。
 
-- 状態：案 v0.2（2026-12-11 JST）。v0.1（2026-12-09）に、止まったポーズを扱う `pose.set` / `check.stand` / `check.hold`（§4.19〜4.21）を足しました。v0.1 のメソッドはそのまま使えます。§9 に目指す立ち位置と 2D・スマホへの道筋。決まっていない点は「保留」と書いています。
+- 状態：案 v0.3（2026-12-12 JST）。v0.3 で `model.load` に、モデルの体積から重さを決める `options.mass_props` / `density`（§4.5）を足しました。v0.2（2026-12-11）で、止まったポーズを扱う `pose.set` / `check.stand` / `check.hold`（§4.19〜4.21）を足しました。v0.1 のメソッドはそのまま使えます。§9 に目指す立ち位置と 2D・スマホへの道筋。決まっていない点は「保留」と書いています。
 - 実装：`ambac_py.server`（このリポジトリ）。起動は `python -m ambac_py.server`。
 - 単位：中身はすべて SI（m, kg, s, rad, rad/s, N·m）。角度は **rad** で送ります（画面で度に直すのはフロントの仕事）。仕様全体の単位は [README.md](README.md) §1.1 と同じです。
 
@@ -236,12 +236,29 @@ VRM の humanoid ボーン名を使います（大文字小文字も同じ）。
 | `root` | `"fixed"` | 腰（hips）を空中に固定するか（`"fixed"`）、自由にするか（`"free"`：重力で倒れる） |
 | `floor` | true | 床（y = 0）を置くか |
 | `facing` | `"auto"` | 体の正面。`"auto"` / `"+z"` / `"-z"` |
+| `mass_props` | null | （v0.3）モデルの体積から測った、ボーンごとの体積・重心・慣性。あれば部位表の代わりに使います（下） |
+| `density` | 1000.0 | （v0.3）`mass_props` のときの密度 [kg/m³]。`total_mass` を渡さなければ、全身の質量 = 密度 × 体積 |
+
+`mass_props`（v0.3）は、フロントがメッシュの中を細かく区切って、それぞれを一番近いボーンに割り当てて測ったものです。
+
+```json
+"mass_props": {
+  "leftUpperArm": {"volume": 0.0014, "com": [0.31, 1.40, 0.0],
+                   "inertia": [1.2e-7, 9.6e-6, 9.6e-6, 0.0, 0.0, 0.0]}
+}
+```
+
+- 座標と単位は `skeleton` と同じ（モデルの根元の座標、ファイルの単位。`unit_scale` で m に直します）。休み姿勢のメッシュで測ります。
+- `volume`：体積。`com`：その部分の重心。`inertia`：その部分の重心まわりの慣性を、密度 1 として xx, yy, zz, xy, xz, yz の順に。
+- 人型でないボーン（指、髪、ねじれ用のボーンなど）の分は、一番近い人型の祖先のボーンにまとめます。体積のない人型ボーンには、ごく小さい質量を置きます。
+- `total_mass` を一緒に渡すと、比率はそのままで合計をその値にそろえます（関節のトルク上限もこの合計に合わせます）。
+- 結果の `mass_source` は `"volume"`（部位表なら `"table"`）。
 
 ```json
 // result
 {"model_id": "m1",
  "name": "alicia",
- "height": 1.48, "total_mass": 60.0,
+ "height": 1.48, "total_mass": 60.0, "mass_source": "table",
  "bones": [
    {"name": "J_Bip_C_Hips", "humanoid": "hips", "simulated": true},
    {"name": "J_Bip_L_UpperArm", "humanoid": "leftUpperArm", "simulated": true},

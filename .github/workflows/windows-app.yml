@@ -1,0 +1,112 @@
+name: windows-app
+
+# Windows draft of the pose app (Godot, simulation_AMBAC apps/ambac-app) with this backend frozen inside:
+# one zip that runs without Python. Built here because this repository is private: the zip holds the
+# compiled backend, so it is kept as a private workflow artifact, never published.
+# The app comes from okamasaya/simulation_AMBAC (public): the branch of the same name as this run's
+# branch when it exists there, else the ref given by hand, else main.
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_ref:
+        description: "simulation_AMBAC branch / tag for the app"
+        default: "main"
+  pull_request:
+    paths: ["tools/windows_app/**", ".github/workflows/windows-app.yml", "src/ambac_py/server/**", "src/ambac_py/rig/**"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      GODOT_VERSION: "4.8-stable"
+      POSE_MODEL_URL: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which app ref
+        id: ref
+        run: |
+          want="${{ github.head_ref || github.ref_name }}"
+          if git ls-remote --exit-code --heads https://github.com/okamasaya/simulation_AMBAC.git "$want" >/dev/null; then
+            ref="$want"
+          else
+            ref="${{ inputs.app_ref || 'main' }}"
+          fi
+          echo "app ref: $ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: okamasaya/simulation_AMBAC
+          ref: ${{ steps.ref.outputs.ref }}
+          path: app-src
+          sparse-checkout: apps/ambac-app
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e ".[server,photo]" "pyinstaller==6.*" pip-licenses
+      - name: Pose model (Apache-2.0, bundled so the app works offline)
+        run: curl -sSL -o pose_landmarker_full.task "$POSE_MODEL_URL"
+      - name: Freeze the backend
+        run: python tools/windows_app/build_backend.py --model pose_landmarker_full.task --dist dist
+      - name: Backend smoke test (frozen exe, synthetic landmarks + a test photo)
+        run: |
+          curl -sSL -o test_photo.jpg https://storage.googleapis.com/mediapipe-assets/pose.jpg
+          python tools/windows_app/smoke_backend.py dist/ambac-server/ambac-server.exe test_photo.jpg
+      - name: Godot and its Windows export templates
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}_win64.exe.zip"
+          unzip -q godot.zip -d godot
+          curl -sSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          unzip -q templates.tpz "templates/windows_*_x86_64*.exe" "templates/version.txt" -d tpl
+          dst="$APPDATA/Godot/export_templates/${GODOT_VERSION/-/.}"
+          mkdir -p "$dst"
+          cp tpl/templates/* "$dst/"
+          ls "$dst"
+          echo "GODOT=$(ls godot/Godot_v*_win64_console.exe)" >> "$GITHUB_ENV"
+      - name: Export the app
+        working-directory: app-src/apps/ambac-app
+        run: |
+          "$GITHUB_WORKSPACE/$GODOT" --headless --path . --import || true
+          mkdir -p "$GITHUB_WORKSPACE/out/AMBAC_Pose"
+          "$GITHUB_WORKSPACE/$GODOT" --headless --path . --export-release "Windows Desktop" "$GITHUB_WORKSPACE/out/AMBAC_Pose/AMBAC Pose.exe"
+          ls -la "$GITHUB_WORKSPACE/out/AMBAC_Pose"
+      - name: Assemble
+        run: |
+          d=out/AMBAC_Pose
+          cp -r dist/ambac-server "$d/backend"
+          mkdir -p "$d/samples" "$d/LICENSES"
+          a=app-src/apps/ambac-app
+          cp "$a/dist/windows/README_JA.txt" "$d/"
+          cp "$a"/docs/sample_pose_*.json "$d/samples/"
+          for f in B_shift_6 K2_figure_6 R_normal_3; do cp "$a/docs/kick_prep/$f.json" "$d/samples/"; done
+          cp "$a/LICENSE" "$d/LICENSES/AMBAC_Pose_LICENSE.txt"
+          cp "$a/assets/models/SOURCES.md" "$d/LICENSES/models_SOURCES.md"
+          cp LICENSE "$d/LICENSES/ambac_py_LICENSE.txt"
+          cp NOTICE "$d/LICENSES/ambac_py_NOTICE.txt"
+          curl -sSL -o "$d/LICENSES/Godot_LICENSE.txt" "https://raw.githubusercontent.com/godotengine/godot/${GODOT_VERSION}/LICENSE.txt"
+          curl -sSL -o "$d/LICENSES/Godot_COPYRIGHT.txt" "https://raw.githubusercontent.com/godotengine/godot/${GODOT_VERSION}/COPYRIGHT.txt"
+          echo "MediaPipe pose landmarker model (pose_landmarker_full.task): Apache License 2.0, Google LLC. ${POSE_MODEL_URL}" > "$d/LICENSES/mediapipe_model.txt"
+          pip-licenses --from=mixed --with-license-file --no-license-path --format=plain-vertical \
+            --ignore-packages ambac-py pyinstaller pyinstaller-hooks-contrib pip-licenses prettytable altgraph pefile pywin32-ctypes \
+            > "$d/LICENSES/python_packages.txt"
+          python -c "import sys; print('Python', sys.version)" > "$d/LICENSES/python_version.txt"
+          cp "$(python -c 'import sys,os; print(os.path.join(sys.base_prefix, "LICENSE.txt"))')" "$d/LICENSES/Python_LICENSE.txt" || true
+          du -sh "$d"
+      - name: App smoke test (packaged exe, headless, bundled backend, a test photo)
+        run: |
+          cd out/AMBAC_Pose
+          timeout 300 "./AMBAC Pose.console.exe" --headless -- --photo "$GITHUB_WORKSPACE/test_photo.jpg" --smoke | tee smoke.log
+          grep -q "AMBAC_POSE smoke=ok" smoke.log
+          rm smoke.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AMBAC_Pose_windows_draft
+          path: out/
+          retention-days: 30

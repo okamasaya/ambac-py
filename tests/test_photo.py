@@ -111,3 +111,13 @@ def test_mediapipe_detect_if_installed(tmp_path):
     pytest.importorskip("mediapipe")
     with pytest.raises(photo.PhotoError):
         photo.detect(str(tmp_path / "missing.jpg"))
+
+
+def test_model_path_from_environment(monkeypatch, tmp_path):
+    monkeypatch.setenv("AMBAC_POSE_MODEL", str(tmp_path / "none.task"))
+    with pytest.raises(photo.PhotoError):
+        photo.model_path()
+    f = tmp_path / "m.task"
+    f.write_bytes(b"x")
+    monkeypatch.setenv("AMBAC_POSE_MODEL", str(f))
+    assert photo.model_path() == str(f)

@@ -22,6 +22,7 @@ axis (forearm turn) is not seen in landmarks; it stays near rest through a small
 from __future__ import annotations
 
 import os
+import sys
 import urllib.request
 from pathlib import Path
 
@@ -66,11 +67,15 @@ class PhotoError(ValueError):
 
 # ---- detection (MediaPipe) ----------------------------------------------------------------------
 def model_path(path: str | None = None) -> str:
-    """The pose landmarker model file; downloaded once into the user cache when not given."""
+    """The pose landmarker model file: given, $AMBAC_POSE_MODEL, bundled in the app, or downloaded once into the user cache."""
+    path = path or os.environ.get("AMBAC_POSE_MODEL")
     if path:
         if not Path(path).is_file():
             raise PhotoError(f"model file not found: {path}")
         return str(path)
+    bundled = Path(getattr(sys, "_MEIPASS", "")) / "pose_landmarker_full.task"   # the Windows app bundle
+    if getattr(sys, "frozen", False) and bundled.is_file():
+        return str(bundled)
     cache = Path(os.environ.get("AMBAC_CACHE", Path.home() / ".cache" / "ambac_py"))
     dst = cache / "pose_landmarker_full.task"
     if not dst.is_file():

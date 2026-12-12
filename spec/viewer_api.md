@@ -4,7 +4,7 @@
 2026-12-11 から、画面側の本線は Godot 4 のポーズアプリ（simulation_AMBAC `apps/ambac-app/`）です。Qt のフロント（ChatGPT 担当）は止め、この約束の検証相手としてだけ残します。下の Qt の記述は、Qt で作るときの参考として残しています。
 フロントはこの文書だけを見て作れるように書いています。バックエンドの中身（物理エンジンの種類や版）が変わっても、この約束は変えません。
 
-- 状態：案 v0.3（2026-12-12 JST）。v0.3 で `model.load` に、モデルの体積から重さを決める `options.mass_props` / `density`（§4.5）を足しました。v0.2（2026-12-11）で、止まったポーズを扱う `pose.set` / `check.stand` / `check.hold`（§4.19〜4.21）を足しました。v0.1 のメソッドはそのまま使えます。§9 に目指す立ち位置と 2D・スマホへの道筋。決まっていない点は「保留」と書いています。
+- 状態：案 v0.4（2026-12-12 JST）。v0.4 で、見本の写真から姿勢を写す `pose.from_image`（§4.22）を足しました。v0.3 で `model.load` に、モデルの体積から重さを決める `options.mass_props` / `density`（§4.5）を足しました。v0.2（2026-12-11）で、止まったポーズを扱う `pose.set` / `check.stand` / `check.hold`（§4.19〜4.21）を足しました。v0.1 のメソッドはそのまま使えます。§9 に目指す立ち位置と 2D・スマホへの道筋。決まっていない点は「保留」と書いています。
 - 実装：`ambac_py.server`（このリポジトリ）。起動は `python -m ambac_py.server`。
 - 単位：中身はすべて SI（m, kg, s, rad, rad/s, N·m）。角度は **rad** で送ります（画面で度に直すのはフロントの仕事）。仕様全体の単位は [README.md](README.md) §1.1 と同じです。
 
@@ -168,6 +168,7 @@ VRM の humanoid ボーン名を使います（大文字小文字も同じ）。
 | `stream.subscribe` | 姿勢をどの頻度で流すか |
 | `check.braking` | 今の動きで各関節が止まれるか判定 |
 | `pose.set` | 物理を進めずに姿勢をそのまま置く（可動域の外は端に寄せる）（v0.2） |
+| `pose.from_image` | 見本の写真の人の姿勢をモデルに写す（MediaPipe、可動域の中）（v0.4） |
 | `check.stand` | 今の姿勢で床に置いたとき、重心が支持多角形の中にあるか（v0.2） |
 | `check.hold` | 今の姿勢を重力に逆らって保つ関節トルクと、トルク上限の比（v0.2） |
 | `verify.run` | 画面なしの検証（エンジンの適合確認など） |
@@ -534,6 +535,38 @@ VRM の humanoid ボーン名を使います（大文字小文字も同じ）。
 
 - `tau` [N·m]：関節の +軸まわりに関節が出すべきトルク。`ratio` = |tau| / limit。1 を超えたら保てません（`ok` が false）。`joints` は `ratio` の大きい順。
 - 計算は numpy だけの静力学（`ambac_py.rig.statics`）で、MuJoCo の重力項と 1e-6 N·m 以内で一致することを試験で確かめています。
+
+### 4.22 `pose.from_image`（v0.4）
+
+見本の写真の人の姿勢を、モデルに写します（ポーズ付けの手始め。あとは手で直す）。写真の人の 33 点を MediaPipe Pose Landmarker
+（Apache-2.0、`pip install "ambac-py[photo]"`）で読み、手足の向きが同じになる関節の角度を、可動域の中で最小二乗で求めます
+（`ambac_py.rig.photo`）。体の比率は写真とモデルで違うので、位置ではなく向きを合わせます。結果は `pose.set` と同じく置かれます。
+
+```json
+// params
+{"path": "C:/photos/pose.jpg", "apply": true, "min_visibility": 0.5}
+// または、点を自分で読んだとき（スマホで MediaPipe を動かすとき）
+{"landmarks": {"world": [[x, y, z], "... 33 点"], "visibility": [1.0, "..."]}}
+// result
+{"t": 0.0,
+ "bones": {"leftUpperArm": [0, 0, -0.1, 0.99], "...": "..."},
+ "angles": {"leftUpperLeg": {"x": 0.28, "y": -0.19, "z": 0.79}, "...": "..."},
+ "fit": {"rms_deg": 5.3, "worst": "leftFoot", "limb_error_deg": {"leftUpperArm": 0.1, "...": "..."},
+         "at_limit": ["leftUpperLeg.z"], "hidden": [], "planted": ["left", "right"], "yaw": 19.8},
+ "image": {"size": [1000, 667], "points": [[0.46, 0.43], "..."], "visibility": ["..."], "names": ["nose", "..."]},
+ "world": [["..."]]}
+```
+
+- `path`：画像（JPEG / PNG）。初回は MediaPipe のモデルファイル（9 MB）を配布元から取りに行き、`~/.cache/ambac_py/` に置きます。`model` で場所を渡せます。
+- `landmarks.world`：MediaPipe の world landmarks の形（腰の中央が原点、m、x＝画像の右、y＝下、z＝カメラから遠ざかる向き）。
+- `apply`（既定 true）：false なら置かずに答えだけ返します。
+- `angles`：姿勢ファイル（ambac-pose v1）の `angles` と同じ形（モデルのボーン名、軸ごとの rad）。画面のつまみはこれを使います。
+- `fit.limb_error_deg`：手足ごとの、写真とモデルの向きのずれ [°]。`at_limit`：可動域の端で止まった関節（休み姿勢が端の膝・肘は除く）。
+  `hidden`：写真で見えなかった（visibility < `min_visibility`）手足。今の角度のまま。`planted`：写真で床にある足。両足なら両足の高さをそろえます。
+  `yaw`：写真の人の、カメラに対する体の回り [°]。モデルの腰は回さず、まっすぐのままです（`check.stand` は腰の回りを見ないため）。
+- `image`（`path` のときだけ）：画像の上の 33 点（0〜1）。画面で写真に重ねて描くのに使います。
+- 1 枚の写真には限りがあります：カメラの向きの奥行きは推定、隠れた手足は読めない、腕のねじれは点から見えない、カメラは水平と仮定。
+  うまくいかなかったことは spec/records/2026-12-12_F231-F235_photo_pose.md。
 
 ## 5. 典型的な流れ
 

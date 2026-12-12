@@ -18,4 +18,6 @@ Optional third-party dependencies (installed separately, not bundled)
 - iminuit (MIT; contains Minuit2 from ROOT, LGPL-2.1-or-later)
 - uproot (BSD-3-Clause)
 - MuJoCo (Apache-2.0)
+- MediaPipe (Apache-2.0), extra "photo". The pose landmarker model file is
+  downloaded at first use from storage.googleapis.com/mediapipe-models (not bundled).
 - UC-AutoMaiL (see its own license)

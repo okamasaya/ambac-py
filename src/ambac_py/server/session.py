@@ -17,7 +17,7 @@ from .. import __version__, braking, engine as engines, rig as rigmod
 from ..rig import statics
 from ..rig.mjcf import floor_height
 
-PROTOCOL = "0.3"
+PROTOCOL = "0.4"
 MODES = ("limp", "hold", "track")
 FIELDS = ("pose", "joints", "checks")
 LEVEL = {"control": "ok", "ligament": "warn", "fuse": "warn", "over": "over"}
@@ -554,12 +554,57 @@ class Session:
             qc = self.rig.clamp(q)
             clamped = sorted(n for n in q if abs(qc[n] - q[n]) > 1e-9)
             q = qc
+        return {"t": self.t, "clamped": clamped, "bones": self._apply_q(q)}
+
+    def _apply_q(self, q: dict) -> dict:
         self.eng.reset({k: (float(v), 0.0) for k, v in q.items()})
         self.target = self._qvec(q)
         self.clip = None
         loc = self.rig.local_rotations(self.rig.world_rotations(q))
-        return {"t": self.t, "clamped": clamped,
-                "bones": {b: [float(x) for x in v] for b, v in loc.items()}}
+        return {b: [float(x) for x in v] for b, v in loc.items()}
+
+    def pose_from_image(self, params):
+        """Copy the pose of the person in a photo (MediaPipe Pose) onto the model, inside its ranges (v0.4)."""
+        from ..rig import photo
+        self._require()
+        min_vis = float(params.get("min_visibility", 0.5))
+        if not (np.isfinite(min_vis) and 0.0 <= min_vis <= 1.0):
+            raise ApiError(BAD_PARAMS, "min_visibility must be in [0, 1]")
+        out = {}
+        if "landmarks" in params:
+            lm = params["landmarks"]
+            if not isinstance(lm, dict) or "world" not in lm:
+                raise ApiError(BAD_PARAMS, "landmarks: {world: [[x,y,z] x 33], visibility: [...]} is needed")
+            world = np.asarray(lm["world"], float)
+            vis = np.asarray(lm.get("visibility", np.ones(33)), float)
+            if world.shape != (33, 3) or vis.shape != (33,):
+                raise ApiError(BAD_PARAMS, "landmarks: 33 points are needed")
+        elif "path" in params:
+            try:
+                d = photo.detect(str(params["path"]), params.get("model"))
+            except photo.PhotoError as exc:
+                raise ApiError(BAD_FILE, str(exc), {"path": params["path"]}) from None
+            world, vis = d["world"], d["vis"]
+            out["image"] = {"size": d["size"], "points": [[float(x), float(y)] for x, y in d["image"]],
+                            "visibility": [float(v) for v in vis], "names": photo.NAMES}
+        else:
+            raise ApiError(BAD_PARAMS, "'path' or 'landmarks' is required")
+        cur = dict(zip(self.names, (float(x) for x in self.target)))
+        try:
+            q, rep = photo.fit(self.rig, world, vis, q0=cur, min_vis=min_vis)
+        except photo.PhotoError as exc:
+            raise ApiError(BAD_PARAMS, str(exc)) from None
+        out["fit"] = rep
+        out["world"] = [[float(c) for c in p] for p in world]
+        if bool(params.get("apply", True)):
+            out["bones"] = self._apply_q(self.rig.clamp(q))
+        ang = {}
+        for j in self.rig.joints:                       # same form as a pose file's "angles" (model bone names)
+            if j.name in q:
+                ang.setdefault(j.bone, {})[j.axis] = float(np.clip(q[j.name], j.lo, j.hi))
+        out["angles"] = ang
+        out["t"] = self.t
+        return out
 
     def _still_q(self, params) -> dict:
         use = (params or {}).get("use", "state")

@@ -27,6 +27,8 @@ io = ["uproot>=5.4", "awkward>=2.6"]
 mujoco = ["mujoco==4.1.0"]
 # viewer backend (spec/viewer_api.md): WebSocket server + rig + MuJoCo, CPU only
 server = ["websockets>=15,<18", "scipy>=1.11", "mujoco==4.1.0"]
+# pose from a reference photo (contract v0.4 pose.from_image): MediaPipe Pose, Apache-2.0
+photo = ["mediapipe>=0.10.30", "scipy>=1.11"]
 # estimation / ML (EKF step API, Markov chain, annealing)
 ml = ["UC_AutoMaiL>=0.4.1a3"]
 # C++ core (published from ambac-cpp)

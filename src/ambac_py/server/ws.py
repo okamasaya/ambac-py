@@ -30,6 +30,7 @@ METHODS = {
     "sim.set_mode": ("set_mode", False, False),
     "pose.target": ("pose_target", False, False),
     "pose.set": ("pose_set", False, True),
+    "pose.from_image": ("pose_from_image", True, True),
     "check.stand": ("check_stand", False, False),
     "check.hold": ("check_hold", False, False),
     "clip.load": ("clip_load", False, False),

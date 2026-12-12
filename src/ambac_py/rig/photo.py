@@ -349,3 +349,140 @@ def landmarks_from_rig(rig, q: dict) -> np.ndarray:
     A = np.stack([ml, mu, mf])
     comp = (A @ rel.T).T
     return np.stack([comp[:, 0], -comp[:, 1], -comp[:, 2]], axis=1)
+
+
+# ---- video (contract v0.4 pose.from_video) -------------------------------------------------------
+def read_video(path: str, fps: float = 10.0, max_frames: int = 150):
+    """Frames of a video as (t [s], RGB uint8 array), sampled at about ``fps``. PyAV (BSD, FFmpeg LGPL)."""
+    try:
+        import av
+    except ImportError:
+        raise PhotoError('reading video needs PyAV; pip install "ambac-py[photo]"') from None
+    if not Path(path).is_file():
+        raise PhotoError(f"video not found: {path}")
+    try:
+        box = av.open(str(path))
+    except Exception as exc:  # noqa: BLE001 - any decoder error is a bad file for the user
+        raise PhotoError(f"cannot read the video: {exc}") from None
+    with box:
+        st = box.streams.video[0]
+        nxt, n = 0.0, 0
+        for fr in box.decode(st):
+            t = float(fr.time) if fr.time is not None else n / fps
+            if t + 1e-6 < nxt:
+                continue
+            yield t, fr.to_ndarray(format="rgb24")
+            n += 1
+            nxt = t + 1.0 / fps
+            if n >= max_frames:
+                break
+
+
+def png_bytes(rgb: np.ndarray) -> bytes:
+    """A small PNG (no extra libraries) for thumbnails sent to the screen."""
+    import struct
+    import zlib
+    h, w, _ = rgb.shape
+    raw = b"".join(b"\x00" + rgb[y].tobytes() for y in range(h))
+
+    def chunk(tag, data):
+        c = struct.pack(">I", len(data)) + tag + data
+        return c + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+
+def _thumb(rgb: np.ndarray, width: int) -> np.ndarray:
+    h, w, _ = rgb.shape
+    if w <= width:
+        return rgb
+    s = width / w
+    ys = (np.arange(int(h * s)) / s).astype(int)
+    xs = (np.arange(width) / s).astype(int)
+    return np.ascontiguousarray(rgb[ys][:, xs])
+
+
+def detect_video(path: str, fps: float = 10.0, max_frames: int = 150, model: str | None = None,
+                 thumb_width: int = 0) -> dict:
+    """MediaPipe Pose on the frames of a video (VIDEO mode: it tracks between frames).
+
+    Returns {frames: [{t, world (33x3) or None, vis, image (33x2), thumb (PNG bytes or None)}], size}."""
+    try:
+        import mediapipe as mp
+        from mediapipe.tasks.python import BaseOptions, vision
+    except ImportError as exc:
+        raise PhotoError(f'MediaPipe is not available ({exc}); pip install "ambac-py[photo]"') from None
+    opt = vision.PoseLandmarkerOptions(base_options=BaseOptions(model_asset_path=model_path(model)),
+                                       running_mode=vision.RunningMode.VIDEO, num_poses=1)
+    lm = vision.PoseLandmarker.create_from_options(opt)
+    frames, size, last_ms = [], None, -1
+    try:
+        for t, rgb in read_video(path, fps, max_frames):
+            size = [int(rgb.shape[1]), int(rgb.shape[0])]
+            ms = max(int(round(t * 1000)), last_ms + 1)          # timestamps must increase
+            last_ms = ms
+            r = lm.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)), ms)
+            f = {"t": t, "world": None, "vis": None, "image": None,
+                 "thumb": png_bytes(_thumb(rgb, thumb_width)) if thumb_width else None}
+            if r.pose_world_landmarks:
+                f["world"] = np.array([[p.x, p.y, p.z] for p in r.pose_world_landmarks[0]], float)
+                f["vis"] = np.array([p.visibility if p.visibility is not None else 1.0 for p in r.pose_landmarks[0]])
+                f["image"] = np.array([[p.x, p.y] for p in r.pose_landmarks[0]], float)
+            frames.append(f)
+    finally:
+        lm.close()
+    if not frames:
+        raise PhotoError("the video has no frames")
+    if all(f["world"] is None for f in frames):
+        raise PhotoError("no person was found in the video")
+    return {"frames": frames, "size": size}
+
+
+def smooth(worlds: list, vis: list, radius: int = 2) -> tuple[list, list]:
+    """Average each landmark over the neighbouring frames (weights = visibility x triangle).
+
+    MediaPipe's points shake from frame to frame (F239). Frames without a person stay None.
+    ``radius`` frames on each side; 0 = no smoothing."""
+    n = len(worlds)
+    if radius <= 0:
+        return list(worlds), list(vis)
+    out_w, out_v = [], []
+    for k in range(n):
+        if worlds[k] is None:
+            out_w.append(None)
+            out_v.append(None)
+            continue
+        acc, wsum = np.zeros((33, 3)), np.zeros(33)
+        for j in range(max(0, k - radius), min(n, k + radius + 1)):
+            if worlds[j] is None:
+                continue
+            wt = (radius + 1 - abs(j - k)) * np.clip(vis[j], 1e-3, 1.0)
+            acc += wt[:, None] * worlds[j]
+            wsum += wt
+        out_w.append(acc / wsum[:, None])
+        out_v.append(np.asarray(vis[k]))
+    return out_w, out_v
+
+
+def fit_sequence(rig, worlds: list, vis: list, q0: dict | None = None, min_vis: float = 0.5):
+    """fit() frame after frame, each starting from the previous frame's answer (one start: faster and no
+    jumps between the solver's two solutions of a limb). A frame without a person keeps the previous pose.
+    Returns [(q, report or None)]."""
+    out, prev = [], dict(q0 or {})
+    for k, (w, v) in enumerate(zip(worlds, vis)):
+        if w is None:
+            out.append((dict(prev), None))
+            continue
+        q, rep = fit(rig, w, v, q0=prev, min_vis=min_vis, starts=3 if k == 0 or not out or out[-1][1] is None else 1)
+        out.append((q, rep))
+        prev = q
+    return out
+
+
+def jitter_deg(qs: list) -> float:
+    """Mean change of the joint angles from one frame to the next [deg] (how much the model shakes)."""
+    if len(qs) < 2:
+        return 0.0
+    names = sorted(set().union(*qs))
+    a = np.array([[q.get(n, 0.0) for n in names] for q in qs])
+    return float(np.degrees(np.mean(np.abs(np.diff(a, axis=0)))))

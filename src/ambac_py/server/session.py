@@ -598,13 +598,88 @@ class Session:
         out["world"] = [[float(c) for c in p] for p in world]
         if bool(params.get("apply", True)):
             out["bones"] = self._apply_q(self.rig.clamp(q))
+        out["angles"] = self._angles_by_bone(q)
+        out["t"] = self.t
+        return out
+
+    def _angles_by_bone(self, q: dict) -> dict:
         ang = {}
         for j in self.rig.joints:                       # same form as a pose file's "angles" (model bone names)
             if j.name in q:
                 ang.setdefault(j.bone, {})[j.axis] = float(np.clip(q[j.name], j.lo, j.hi))
-        out["angles"] = ang
-        out["t"] = self.t
-        return out
+        return ang
+
+    def pose_from_video(self, params):
+        """Copy the pose frame by frame from a video (MediaPipe VIDEO mode), with the stand check per frame (v0.4)."""
+        import base64
+
+        from ..rig import photo
+        self._require()
+        fps = float(params.get("fps", 10.0))
+        max_frames = int(params.get("max_frames", 150))
+        sm = float(params.get("smooth", 0.3))
+        thumb = int(params.get("thumb_width", 240))
+        min_vis = float(params.get("min_visibility", 0.5))
+        if not (np.isfinite(fps) and 1.0 <= fps <= 30.0):
+            raise ApiError(BAD_PARAMS, "fps must be in [1, 30]")
+        if not (1 <= max_frames <= 1000):
+            raise ApiError(BAD_PARAMS, "max_frames must be in [1, 1000]")
+        if not (np.isfinite(sm) and 0.0 <= sm <= 2.0):
+            raise ApiError(BAD_PARAMS, "smooth must be in [0, 2] s")
+        if not (0 <= thumb <= 640):
+            raise ApiError(BAD_PARAMS, "thumb_width must be in [0, 640]")
+        if "landmarks" in params:          # [{t, world, visibility}] from the app (phone)
+            src = params["landmarks"]
+            if not isinstance(src, list) or not src:
+                raise ApiError(BAD_PARAMS, "landmarks: a list of frames {t, world, visibility} is needed")
+            frames = []
+            for f in src:
+                w = None if f.get("world") is None else np.asarray(f["world"], float)
+                if w is not None and w.shape != (33, 3):
+                    raise ApiError(BAD_PARAMS, "landmarks: 33 points per frame are needed")
+                frames.append({"t": float(f.get("t", len(frames) / fps)), "world": w, "image": None, "thumb": None,
+                               "vis": None if w is None else np.asarray(f.get("visibility", np.ones(33)), float)})
+            size = None
+        elif "path" in params:
+            try:
+                d = photo.detect_video(str(params["path"]), fps, max_frames, params.get("model"), thumb)
+            except photo.PhotoError as exc:
+                raise ApiError(BAD_FILE, str(exc), {"path": params["path"]}) from None
+            frames, size = d["frames"], d["size"]
+        else:
+            raise ApiError(BAD_PARAMS, "'path' or 'landmarks' is required")
+        ts = [f["t"] for f in frames]
+        dt = float(np.median(np.diff(ts))) if len(ts) > 1 else 1.0 / fps
+        radius = int(round(sm / max(dt, 1e-3)))
+        W, V = photo.smooth([f["world"] for f in frames], [f["vis"] for f in frames], radius)
+        cur = dict(zip(self.names, (float(x) for x in self.target)))
+        seq = photo.fit_sequence(self.rig, W, V, q0=cur, min_vis=min_vis)
+        fl = floor_height(self.rig) if self.rig.floor else 0.0
+        out_frames = []
+        for f, (q, rep) in zip(frames, seq):
+            qc = self.rig.clamp(q)
+            st = statics.stand(self.rig, qc, floor=fl, tol=0.01)
+            loc = self.rig.local_rotations(self.rig.world_rotations(qc))
+            of = {"t": f["t"], "found": rep is not None,
+                  "angles": self._angles_by_bone(qc),
+                  "bones": {b: [float(x) for x in v] for b, v in loc.items()},
+                  "stand": {"standing": bool(st["standing"]), "margin": float(st["margin"]), "lift": float(st["lift"])}}
+            if rep is not None:
+                of["fit"] = {k: rep[k] for k in ("rms_deg", "worst", "at_limit", "hidden", "planted")}
+            if f["image"] is not None:
+                of["image"] = {"points": [[float(x), float(y)] for x, y in f["image"]],
+                               "visibility": [float(v) for v in f["vis"]]}
+            if f.get("thumb"):
+                of["thumb_png"] = base64.b64encode(f["thumb"]).decode("ascii")
+            out_frames.append(of)
+        qs = [self.rig.clamp(q) for q, _ in seq]
+        if bool(params.get("apply", True)):
+            self._apply_q(qs[0])
+        m = [f["stand"]["margin"] for f in out_frames]
+        return {"t": self.t, "size": size, "smooth_frames": radius, "frames": out_frames,
+                "summary": {"frames": len(out_frames), "found": sum(f["found"] for f in out_frames),
+                            "falls": sum(not f["stand"]["standing"] for f in out_frames),
+                            "min_margin": float(min(m)), "jitter_deg": round(photo.jitter_deg(qs), 3)}}
 
     def _still_q(self, params) -> dict:
         use = (params or {}).get("use", "state")

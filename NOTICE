@@ -20,4 +20,6 @@ Optional third-party dependencies (installed separately, not bundled)
 - MuJoCo (Apache-2.0)
 - MediaPipe (Apache-2.0), extra "photo". The pose landmarker model file is
   downloaded at first use from storage.googleapis.com/mediapipe-models (not bundled).
+- PyAV (BSD-3-Clause), extra "photo", for reading videos. Its wheels carry FFmpeg
+  libraries (LGPL-2.1-or-later), loaded as separate shared libraries.
 - UC-AutoMaiL (see its own license)

@@ -22,7 +22,7 @@ def main():
     a = ap.parse_args()
     args = [str(HERE / "ambac_server_entry.py"), "--name", "ambac-server", "--onedir", "--noconfirm", "--clean",
             "--console", "--distpath", a.dist, "--workpath", "build/pyinstaller", "--specpath", "build",
-            "--collect-all", "mujoco", "--collect-all", "mediapipe", "--collect-submodules", "ambac_py",
+            "--collect-all", "mujoco", "--collect-all", "mediapipe", "--collect-all", "av", "--collect-submodules", "ambac_py",
             "--collect-submodules", "websockets", "--hidden-import", "scipy.optimize",
             # not used by the backend (MediaPipe imports them only for its drawing helpers): -300 MB
             "--exclude-module", "tkinter", "--exclude-module", "matplotlib", "--exclude-module", "cv2",

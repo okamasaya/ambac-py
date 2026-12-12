@@ -24,7 +24,7 @@ def _locals(s, q):
 
 def test_hello_and_engines():
     s = Session()
-    assert s.hello({"protocol": "0.1"})["protocol"] == "0.3"   # 0.x clients stay compatible
+    assert s.hello({"protocol": "0.1"})["protocol"] == "0.4"   # 0.x clients stay compatible
     with pytest.raises(ApiError):
         s.hello({"protocol": "1.0"})
     names = [e["name"] for e in s.engine_list()["engines"]]
@@ -139,7 +139,7 @@ def test_websocket_roundtrip():
                     if msg.get("id") == i:
                         return msg
                     got.append(msg)
-            assert (await call(1, "server.hello"))["result"]["protocol"] == "0.3"
+            assert (await call(1, "server.hello"))["result"]["protocol"] == "0.4"
             r = await call(2, "model.load", {"skeleton": rig.t_pose_skeleton()})
             assert len(r["result"]["joints"]) == 49
             assert (await call(3, "nope"))["error"]["code"] == -32601

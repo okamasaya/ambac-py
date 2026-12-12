@@ -16,6 +16,27 @@ from ambac_py import rig
 from ambac_py.rig import photo
 
 
+def _pan_video(image, out="smoke_pan.mp4"):
+    """2 s of video that pans over a still photo (the person stays still)."""
+    import av
+    import numpy as np
+    with av.open(image) as src:
+        rgb = next(src.decode(video=0)).to_ndarray(format="rgb24")
+    h, w = (rgb.shape[0] * 3 // 4) // 2 * 2, (rgb.shape[1] * 3 // 4) // 2 * 2
+    with av.open(out, "w") as o:
+        st = o.add_stream("mpeg4", rate=15)
+        st.width, st.height, st.pix_fmt = w, h, "yuv420p"
+        for k in range(30):
+            dx, dy = int(20 * np.sin(k / 5)), int(10 * np.cos(k / 7))
+            y0, x0 = rgb.shape[0] // 8 + dy, rgb.shape[1] // 8 + dx
+            fr = av.VideoFrame.from_ndarray(np.ascontiguousarray(rgb[y0:y0 + h, x0:x0 + w]), format="rgb24")
+            for p in st.encode(fr):
+                o.mux(p)
+        for p in st.encode():
+            o.mux(p)
+    return out
+
+
 async def run(exe, image):
     p = subprocess.Popen([exe, "--host", "127.0.0.1", "--port", "0"], stdout=subprocess.PIPE, text=True)
     url = None
@@ -55,6 +76,11 @@ async def run(exe, image):
                 r = await call("pose.from_image", {"path": image})
                 ok &= r is not None and r["fit"]["rms_deg"] is not None
                 print("photo fit", r and r["fit"])
+            if image:                      # a short video panned over the photo (PyAV inside the exe)
+                vid = _pan_video(image)
+                r = await call("pose.from_video", {"path": vid, "fps": 10, "thumb_width": 120})
+                ok &= r is not None and r["summary"]["found"] >= 5 and bool(r["frames"][0].get("thumb_png"))
+                print("video", r and r["summary"])
             s = await call("check.stand", {"use": "target"})
             ok &= s is not None
             print("stand", s and (s["standing"], s["margin"]))

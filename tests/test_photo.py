@@ -121,3 +121,76 @@ def test_model_path_from_environment(monkeypatch, tmp_path):
     f.write_bytes(b"x")
     monkeypatch.setenv("AMBAC_POSE_MODEL", str(f))
     assert photo.model_path() == str(f)
+
+
+# ---- video ---------------------------------------------------------------------------------------
+def _motion(m, n=20, noise=0.01, seed=0):
+    """Landmarks of a slow arm raise (0 -> 60 deg sideways) with MediaPipe-like noise [m]."""
+    rng = np.random.default_rng(seed)
+    qs, W = [], []
+    for k in range(n):
+        q = {"leftUpperArm.z": -np.radians(60) * k / (n - 1)}
+        qs.append(q)
+        W.append(photo.landmarks_from_rig(m, q) + rng.normal(0, noise, (33, 3)))
+    return qs, W
+
+
+def test_smoothing_takes_out_the_shake():
+    m = _rig()
+    qs, W = _motion(m)
+    V = [np.ones(33)] * len(W)
+    raw = [q for q, _ in photo.fit_sequence(m, W, V)]
+    sm = [q for q, _ in photo.fit_sequence(m, *photo.smooth(W, V, 2))]
+    assert photo.jitter_deg(sm) < 0.7 * photo.jitter_deg(raw)
+    # the slow raise itself survives the smoothing (end within 6 deg of 60)
+    assert abs(np.degrees(sm[-2]["leftUpperArm.z"]) + 60 * (len(W) - 2) / (len(W) - 1)) < 6
+
+
+def test_frame_without_person_keeps_the_pose():
+    m = _rig()
+    _, W = _motion(m, n=5, noise=0.0)
+    W[2] = None
+    V = [np.ones(33), np.ones(33), None, np.ones(33), np.ones(33)]
+    seq = photo.fit_sequence(m, W, V)
+    assert seq[2][1] is None and seq[2][0] == seq[1][0]
+
+
+def test_session_from_video_landmarks():
+    pytest.importorskip("mujoco")
+    from ambac_py.server.session import Session
+    s = Session()
+    s.model_load({"skeleton": rig.t_pose_skeleton(names="mixamo", twist=True, unit_scale=0.01),
+                  "options": {"root": "fixed", "floor": True}})
+    _, W = _motion(s.rig, n=8, noise=0.005)
+    r = s.pose_from_video({"landmarks": [{"t": 0.1 * k, "world": w.tolist()} for k, w in enumerate(W)], "smooth": 0.2})
+    assert r["summary"]["frames"] == 8 and r["summary"]["found"] == 8
+    assert r["smooth_frames"] == 2
+    f = r["frames"][-1]
+    assert f["stand"]["standing"] and set(f["bones"]) == set(s.rig.sim)
+    assert f["angles"]["mixamorig:LeftArm"]["z"] < -0.7
+
+
+def test_png_and_video_reading(tmp_path):
+    import zlib
+    img = np.zeros((6, 8, 3), np.uint8)
+    img[:, :4] = 255
+    b = photo.png_bytes(img)
+    assert b[:8] == b"\x89PNG\r\n\x1a\n"
+    idat = b[b.index(b"IDAT") + 4:b.index(b"IEND") - 8]
+    assert len(zlib.decompress(idat)) == 6 * (1 + 8 * 3)
+    av = pytest.importorskip("av")
+    path = tmp_path / "t.mp4"
+    with av.open(str(path), "w") as out:
+        st = out.add_stream("mpeg4", rate=30)
+        st.width, st.height, st.pix_fmt = 64, 48, "yuv420p"
+        for k in range(60):                                   # 2 s at 30 fps
+            fr = av.VideoFrame.from_ndarray(np.full((48, 64, 3), k * 4, np.uint8), format="rgb24")
+            for p in st.encode(fr):
+                out.mux(p)
+        for p in st.encode():
+            out.mux(p)
+    frames = list(photo.read_video(str(path), fps=10, max_frames=100))
+    assert 19 <= len(frames) <= 21                             # 10 per second
+    assert frames[0][1].shape == (48, 64, 3)
+    with pytest.raises(photo.PhotoError):
+        list(photo.read_video(str(tmp_path / "none.mp4")))

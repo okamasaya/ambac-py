@@ -67,7 +67,7 @@ pytest
 python examples/pendulum.py
 ```
 
-追加の機能は extras で入れます：`fit`（iminuit）、`io`（uproot）、`mujoco`、`server`（ビューア用バックエンド）、`photo`（見本の写真から姿勢を写す MediaPipe。Linux は `apt install libegl1 libgles2` も要る、F231）、`ml`（UC-AutoMaiL）、`native`（C++ の核）。
+追加の機能は extras で入れます：`fit`（iminuit）、`io`（uproot）、`mujoco`、`server`（ビューア用バックエンド）、`photo`（見本の写真・動画から姿勢を写す MediaPipe と PyAV。Linux は `apt install libegl1 libgles2` も要る、F231）、`ml`（UC-AutoMaiL）、`native`（C++ の核）。
 
 ## 使い方の形
 

@@ -191,6 +191,7 @@ class RigModel:
     def summary(self) -> dict:
         return {
             "name": self.name, "height": round(self.height, 4), "total_mass": self.total_mass,
+            "mass_source": getattr(self, "mass_source", "table"),
             "root": self.root,
             "bones": [{"name": b.name, "humanoid": b.humanoid, "simulated": b.name in self.sim}
                       for b in self.bones.values()],
@@ -201,6 +202,70 @@ class RigModel:
                         "torque": j.torque, "speed": j.speed} for j in self.joints],
             "warnings": list(self.warnings),
         }
+
+
+def _apply_mass_props(rig: RigModel, props: dict, density: float, total_mass: float | None) -> None:
+    """Masses from the mesh (see build). Bones that are not simulated (fingers, hair, twist bones)
+    are folded into their nearest simulated ancestor; simulated bones with no volume get a token
+    mass, as the table path does for its small bones."""
+    us = rig.unit_scale
+    acc = {}                                   # sim bone -> [m, m*c, I about the world origin]
+    for nm, pr in props.items():
+        if nm not in rig.bones:
+            rig.warnings.append(f"mass_props: no bone {nm!r}; ignored")
+            continue
+        try:
+            v = float(pr["volume"]) * us**3
+            c = np.asarray(pr["com"], float) * us
+            xx, yy, zz, xy, xz, yz = (float(x) for x in pr.get("inertia", (0,) * 6))
+        except (KeyError, TypeError, ValueError):
+            raise RigError(f"mass_props[{nm!r}] needs volume, com [x,y,z] and inertia (6 numbers)") from None
+        if not (np.isfinite(v) and v >= 0 and np.all(np.isfinite(c)) and c.shape == (3,)):
+            raise RigError(f"mass_props[{nm!r}]: bad volume or com")
+        if v == 0.0:
+            continue
+        owner = nm
+        while owner is not None and owner not in rig.sim:
+            owner = rig.bones[owner].parent
+        if owner is None:
+            rig.warnings.append(f"mass_props: bone {nm!r} is not under the humanoid bones; its volume is left out")
+            continue
+        m = density * v
+        Ic = density * us**5 * np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
+        I0 = Ic + m * (np.dot(c, c) * np.eye(3) - np.outer(c, c))   # parallel axis to the origin
+        a = acc.setdefault(owner, [0.0, np.zeros(3), np.zeros((3, 3))])
+        a[0] += m
+        a[1] += m * c
+        a[2] += I0
+    if not acc:
+        raise RigError("mass_props: no volume on any humanoid bone")
+    total = sum(a[0] for a in acc.values())
+    k = 1.0 if total_mass is None else total_mass / total
+    for nm, s in rig.segments.items():
+        b = rig.bones[nm]
+        if nm not in acc:
+            s.mass = 1e-3 * total * k / 70.0
+            s.com = s.axis * (0.5 * s.length)
+            s.inertia = np.array([1e-6, 1e-6, 1e-6])
+            s.kind = s.kind or ""
+            continue
+        m, mc, I0 = acc[nm]
+        c = mc / m
+        Ic = I0 - m * (np.dot(c, c) * np.eye(3) - np.outer(c, c))
+        Il = b.W.T @ Ic @ b.W                  # bone-local
+        il = float(s.axis @ Il @ s.axis)
+        it = max(0.5 * (np.trace(Il) - il), 1e-9)
+        s.mass = m * k
+        s.com = b.W.T @ (c - b.P)
+        s.inertia = np.array([it, it, max(il, 1e-9)]) * k
+    msum = sum(s.mass for s in rig.segments.values())
+    rig.total_mass = float(msum if total_mass is None else total_mass)
+    if total_mass is not None and abs(msum - total_mass) > 1e-9:
+        kk = total_mass / msum
+        for s in rig.segments.values():
+            s.mass *= kk
+            s.inertia = s.inertia * kk
+    rig.mass_source = "volume"
 
 
 def _wrap(a):
@@ -247,11 +312,25 @@ def _facing(f: str) -> np.ndarray:
     raise RigError(f"facing must be 'auto', '+z' or '-z', not {f!r}")
 
 
-def build(skeleton: dict, *, total_mass: float = 60.0, sex: str = "male", height: float | None = None,
-          root: str = "fixed", floor: bool = True, facing: str = "auto") -> RigModel:
-    """Build the RigModel from a skeleton dict (spec 3.2)."""
-    if not (np.isfinite(total_mass) and total_mass > 0):
+def build(skeleton: dict, *, total_mass: float | None = None, sex: str = "male", height: float | None = None,
+          root: str = "fixed", floor: bool = True, facing: str = "auto",
+          mass_props: dict | None = None, density: float = 1000.0) -> RigModel:
+    """Build the RigModel from a skeleton dict (spec 3.2).
+
+    Masses come from the body segment table (de Leva) scaled to total_mass (default 60 kg), or,
+    with mass_props (spec 4.5, v0.3), from the model's own volume: {bone: {"volume", "com",
+    "inertia"}} measured on the mesh in the skeleton's frame and file units (inertia = the six
+    entries xx, yy, zz, xy, xz, yz per unit density, about the bone's own com). Then the total is
+    density x volume unless total_mass is given, in which case the masses are scaled to it.
+    """
+    if mass_props is not None and not isinstance(mass_props, dict):
+        raise RigError("mass_props must be an object {bone: {volume, com, inertia}}")
+    if total_mass is None and not mass_props:
+        total_mass = 60.0
+    if total_mass is not None and not (np.isfinite(total_mass) and total_mass > 0):
         raise RigError("total_mass must be > 0")
+    if not (np.isfinite(density) and density > 0):
+        raise RigError("density must be > 0")
     if root not in ("fixed", "free"):
         raise RigError("root must be 'fixed' or 'free'")
     if facing == "auto":
@@ -329,8 +408,8 @@ def build(skeleton: dict, *, total_mass: float = 60.0, sex: str = "male", height
         height = float((P("head") @ up - foot_y) / 0.841)
         if not height > 0.2:
             raise RigError("could not measure the height from the bones; pass options.height")
-    rig = RigModel(skeleton.get("name", "model"), us, F, bones, sim, hmap, {}, [], float(total_mass),
-                   float(height), root, bool(floor), warnings)
+    rig = RigModel(skeleton.get("name", "model"), us, F, bones, sim, hmap, {}, [],
+                   float(total_mass if total_mass is not None else 60.0), float(height), root, bool(floor), warnings)
 
     # segments
     for nm in sim:
@@ -367,7 +446,7 @@ def build(skeleton: dict, *, total_mass: float = 60.0, sex: str = "male", height
         kind = key if isinstance(key, str) else key[0]
         mf, cf, rt, rl = segment(sex, kind)
         s = rig.segments[nm]
-        m = mf * total_mass
+        m = mf * (total_mass or 60.0)    # with mass_props these are replaced below
         L = s.length if s.kind == kind else _kind_length(rig, kind)
         com = s.axis * (cf * L) if s.kind == kind else bones[nm].W.T @ (up * cf * L)
         It, Il = m * (rt * L) ** 2, m * (rl * L) ** 2
@@ -382,12 +461,13 @@ def build(skeleton: dict, *, total_mass: float = 60.0, sex: str = "male", height
             s.kind, s.mass, s.com, s.inertia = kind, m, com, np.array([It, It, Il])
     for s in rig.segments.values():
         if s.mass == 0.0:
-            s.mass = 1e-3 * total_mass / 70.0       # small bones (neck, shoulder, toes, upperChest)
+            s.mass = 1e-3 * (total_mass or 60.0) / 70.0       # small bones (neck, shoulder, toes, upperChest)
             s.com = s.axis * (0.5 * s.length)
             s.inertia = np.array([1e-6, 1e-6, 1e-6])
-    msum = sum(s.mass for s in rig.segments.values())
-    if abs(msum - total_mass) > 1e-9:
-        k = total_mass / msum
+    if mass_props:
+        _apply_mass_props(rig, mass_props, density, total_mass)
+    elif abs(sum(s.mass for s in rig.segments.values()) - total_mass) > 1e-9:
+        k = total_mass / sum(s.mass for s in rig.segments.values())
         for s in rig.segments.values():
             s.mass *= k
             s.inertia = s.inertia * k
@@ -398,7 +478,7 @@ def build(skeleton: dict, *, total_mass: float = 60.0, sex: str = "male", height
         if nm == hips:
             continue
         for ax, (lo, hi) in H.default_rom(h).items():
-            rig.joints.append(RigJoint(f"{h}.{ax}", nm, h, ax, lo, hi, H.default_torque(h, total_mass),
+            rig.joints.append(RigJoint(f"{h}.{ax}", nm, h, ax, lo, hi, H.default_torque(h, rig.total_mass),
                                        H.SPEED_DEFAULT))
     return rig
 

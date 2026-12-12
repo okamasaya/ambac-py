@@ -17,7 +17,7 @@ from .. import __version__, braking, engine as engines, rig as rigmod
 from ..rig import statics
 from ..rig.mjcf import floor_height
 
-PROTOCOL = "0.2"
+PROTOCOL = "0.3"
 MODES = ("limp", "hold", "track")
 FIELDS = ("pose", "joints", "checks")
 LEVEL = {"control": "ok", "ligament": "warn", "fuse": "warn", "over": "over"}
@@ -165,7 +165,8 @@ class Session:
                 raise ApiError(BAD_PARAMS, "'skeleton' must be an object")
         else:
             raise ApiError(BAD_PARAMS, "'path' or 'skeleton' is required")
-        kw = {k: opts[k] for k in ("total_mass", "sex", "height", "root", "floor", "facing") if k in opts}
+        kw = {k: opts[k] for k in ("total_mass", "sex", "height", "root", "floor", "facing",
+                                           "mass_props", "density") if k in opts}
         if kw.get("height") is None:
             kw.pop("height", None)
         try:

@@ -62,9 +62,10 @@ jobs:
         run: |
           base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
           curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}_win64.exe.zip"
-          unzip -q godot.zip -d godot
+          # Git Bash on the Windows runner has no unzip: use Python's zipfile
+          python -c "import zipfile; zipfile.ZipFile('godot.zip').extractall('godot')"
           curl -sSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
-          unzip -q templates.tpz "templates/windows_*_x86_64*.exe" "templates/version.txt" -d tpl
+          python -c "import zipfile, fnmatch; z = zipfile.ZipFile('templates.tpz'); z.extractall('tpl', [n for n in z.namelist() if fnmatch.fnmatch(n, 'templates/windows_*_x86_64*.exe') or n == 'templates/version.txt'])"
           dst="$APPDATA/Godot/export_templates/${GODOT_VERSION/-/.}"
           mkdir -p "$dst"
           cp tpl/templates/* "$dst/"

@@ -72,6 +72,15 @@ class Scene:
 
     # time slider and script jobs (live mode)
     now, jobs = 1.0, {}
+    no_file, modified, dialogs = False, False, ()
+
+    def file(self, query=False, modified=False, new=False, force=False):
+        if query:
+            return self.modified
+        self.joints, self.keys, self.attrs = [], {}, {}
+
+    def confirmDialog(self, message, **_):  # noqa: N802
+        self.dialogs += (message,)
 
     def currentTime(self, value=None, query=False):  # noqa: N802
         if query:
@@ -96,8 +105,8 @@ class Scene:
         fn()
 
     # UI and plugins
-    def about(self, batch=False, **_):
-        return self.batch
+    def about(self, batch=False, **kw):
+        return self.batch if batch else "fake " + next(iter(kw))
 
     def optionVar(self, exists=None, query=None, stringValue=None):  # noqa: N803
         if stringValue:
@@ -115,7 +124,10 @@ class Scene:
     def deleteUI(self, name):  # noqa: N802
         self.menus.remove(name)
 
-    def pluginInfo(self, name, query=False, loaded=False, path=False, edit=False, autoload=None):  # noqa: N802
+    def pluginInfo(self, name, query=False, loaded=False, path=False, edit=False, autoload=None,  # noqa: N802
+                   version=False):
+        if version:
+            return self.module.VERSION
         if edit:
             self.autoload = (name, autoload)
             return None
@@ -128,6 +140,9 @@ class Scene:
         spec = importlib.util.spec_from_file_location("ambac_check_plugin", path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
+        self.load_path = str(path)
+        if self.no_file:                                        # some Mayas do not set __file__ for plug-ins
+            del mod.__file__
         mod.initializePlugin(object())
         self.plugins[Path(path).stem] = str(path).replace("\\", "/")
         self.module = mod
@@ -158,6 +173,9 @@ def fake_openmaya(scene):
             self.flags = {}
 
         def addFlag(self, short, long, kind=None):  # noqa: N802
+            # Maya's rule: short names have at most 3 letters, long names at least 4
+            if len(short.lstrip("-")) > 3 or len(long.lstrip("-")) < 4:
+                raise RuntimeError(f"addFlag({short}, {long}) failed")
             self.flags[long.lstrip("-")] = (short.lstrip("-"), kind)
 
     class MArgDatabase:
@@ -191,6 +209,9 @@ def fake_openmaya(scene):
     class MFnPlugin:
         def __init__(self, obj, *a):
             pass
+
+        def loadPath(self):  # noqa: N802
+            return scene.load_path
 
         def registerCommand(self, name, creator, syntax):  # noqa: N802
             scene.commands[name] = (lambda: creator(), syntax())
@@ -292,6 +313,52 @@ def test_live_mode_follows_the_time_slider(maya):
     scene.ambacCheck(live=True)
     scene.unloadPlugin("ambac_check")                      # and so does unloading
     assert scene.jobs == {}
+
+
+def test_kit_is_found_without_dunder_file(maya):
+    scene, kit = maya
+    for path in (kit / "plug-ins" / "ambac_check.py", kit / "plug-ins"):       # loadPath: the file or its folder
+        scene.no_file = True
+        scene.loadPlugin(str(kit / "plug-ins" / "ambac_check.py"))
+        scene.module._set_kit(str(path))
+        assert Path(scene.module.EXAMPLE_CONFIG) == kit / "examples" / "arm_config.json"
+        scene.unloadPlugin("ambac_check")
+
+
+def _smoke(kit):
+    spec = importlib.util.spec_from_file_location("smoke", kit / "tools" / "smoke_test.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_self_test_writes_a_report(maya):
+    scene, kit = maya
+    ok, path = _smoke(kit).run_checks(scene)
+    text = Path(path).read_text(encoding="utf-8-sig")
+    assert ok, text
+    assert Path(path).parent == kit and EXPECT in text and "SMOKE TEST: PASS" in text
+    assert not list(kit.glob("*.csv"))
+    # one broken step is reported, and the later steps still run
+    scene.setAttr = lambda *a: (_ for _ in ()).throw(RuntimeError("locked in " + str(Path.home())))
+    ok, path = _smoke(kit).run_checks(scene)
+    text = Path(path).read_text(encoding="utf-8-sig")
+    assert not ok and "SMOKE TEST: FAIL" in text and "locked" in text and "NG  demo" in text
+    assert str(Path.home()) not in text                         # the user name is not in the file they send
+
+
+def test_self_test_from_the_menu(maya):
+    scene, kit = maya
+    if scene.batch:
+        pytest.skip("no menu in batch mode")
+    _install(kit)
+    scene.modified = True                                       # unsaved work: refuse, touch nothing
+    scene.joints = ["mine"]
+    scene.module._report(scene.module._menu_selftest)()
+    assert scene.joints == ["mine"] and not scene.dialogs
+    scene.modified = False
+    scene.module._report(scene.module._menu_selftest)()
+    assert len(scene.dialogs) == 1 and "PASS" in scene.dialogs[0], scene.module.om.MGlobal.log
 
 
 def test_frame_index():

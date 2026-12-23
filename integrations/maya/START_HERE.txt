@@ -1,0 +1,47 @@
+AMBAC 動きチェック for Maya：試し方（10 分くらい）
+
+キーフレームで付けた動きを調べ、止まりきれない関節に色を付けるプラグインです。
+Maya 2024 以降を想定しています。本物の Maya での確認は、これが初めてです。
+うまく動かないことも大事な結果なので、そのまま教えてください。
+
+
+1. 入れる
+   (1) zip を右クリックして「すべて展開」。日本語の入らない短い場所がおすすめです（例：C:\ambac）
+   (2) Maya を開き、install_ambac.py を 3D の画面（ビューポート）にドラッグ＆ドロップ
+       読み込んでよいかの確認が出たら、許可してください
+   (3) 上のメニューに「AMBAC」が出れば成功です
+
+2. 自動で確かめる
+   (1) 作業中のシーンがあれば保存して、File > New Scene
+   (2) AMBAC > 動作を確かめて結果を保存 / Self-test
+   (3)「合格 / PASS」か「失敗 / FAIL」が出ます
+       展開したフォルダに ambac_report_日時.txt ができます。これを送ってください
+
+3. 目で確かめる
+   (1) File > New Scene のあと、AMBAC > 見本で試す / Demo
+       → ひじ（R_elbow）が黄色、肩（R_shoulder）と手首（R_wrist）が緑
+   (2) AMBAC > タイムラインで色を追う / Live を選び、タイムスライダーを 1 から 7 へ動かす
+       → ひじが緑から黄色に変わる
+   (3) AMBAC > 色を消す / Clear colours
+       → 色が元に戻る
+   3D の画面の写真（スクリーンショット）が 1 枚あると、とても助かります
+
+4. 送ってほしいもの
+   ・ambac_report_日時.txt
+   ・スクリーンショット
+   ・3 の (1)(2)(3) が、それぞれ書いてあるとおりだったか
+
+
+困ったとき
+   ・メニューが出ない：Script Editor（Windows > General Editors）の赤い文字を、全部コピーして送ってください
+   ・「numpy」がないと出た：コマンドプロンプトで次を実行し、Maya を開き直してください（2025 は自分の版に）
+       "C:\Program Files\Autodesk\Maya2025\bin\mayapy.exe" -m pip install --user numpy
+     借りた端末では、入れてよいかを先に持ち主に確かめてください
+   ・Maya の画面が開けない：README.md の「動作の確認（画面なし）」
+
+元に戻す（借りた端末では、終わったらお願いします）
+   (1) Windows > Settings/Preferences > Plug-in Manager で、ambac_check.py の
+       「Loaded」と「Auto load」のチェックを外す
+   (2) 結果のファイルを取り出してから、展開したフォルダを消す
+
+時間があれば、自分のリグでも試してください。やり方は README.md と BETA_TEST.md にあります。

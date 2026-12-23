@@ -16,10 +16,13 @@
 
 ## 動く環境
 
-- Maya 2024 以降を想定しています（Python 3.11 以上）。Windows・macOS・Linux。
+- Maya 2024 以降を想定しています（Python 3.10 以上）。Windows・macOS・Linux。
+- 本物の Maya での確認はこれからです。Maya の代わりの部品を使った自動試験は、Python 3.10〜3.13 で通っています。
 - numpy が要ります。Maya に入っていなければ、コマンドプロンプトで `mayapy -m pip install numpy` を実行します（`mayapy` は Maya の bin フォルダにあります）。
 
 ## 入れ方
+
+初めての方は、キットの `START_HERE.txt`（10 分くらいの試し方）をどうぞ。
 
 1. 配った zip（`ambac_maya_beta_*.zip`）を好きな場所に展開します（例：`C:\ambac`）。中は `install_ambac.py`、`plug-ins`、`scripts`、`examples`、`tools` です。フォルダの並びは変えないでください。
 2. Maya を開き、`install_ambac.py` をビューポートにドラッグ＆ドロップします。
@@ -45,6 +48,7 @@
 | タイムラインで色を追う / Live | 一度調べたあと、タイムスライダーを動かすと、そのフレームでの判定の色に変わる（範囲の外は端のフレームの色） |
 | CSV に書き出す… | フレームごとの表を保存する |
 | 色を消す | 付けた色を消す |
+| 動作を確かめて結果を保存 / Self-test | 新しいシーンで見本を動かし、結果を `ambac_report_*.txt` に書く（保存していない変更があれば止まる） |
 | キットのフォルダを開く | 設定の見本や手順書のある場所を開く |
 
 Script Editor（MEL）で：
@@ -58,7 +62,7 @@ ambacCheck -config "C:/ambac/examples/arm_config.json" -clear;
 ```
 
 - `-config` を省くと付属の `examples/arm_config.json` を使います。
-- `-start`・`-end` を省くと、タイムスライダーの再生範囲を使います。
+- `-start`・`-end`（長い名前は `-endFrame`）を省くと、タイムスライダーの再生範囲を使います。
 - 結果の要約が Script Editor に出ます（関節ごとに、一番悪い判定、一番少ない余力［度］、そのフレーム）。
 - `-live` は、調べた結果を覚えておき、タイムスライダーを動かすたびにそのフレームの色にします（ふつうは範囲の中で一番悪い色）。キーを直したら、もう一度 `-live`（メニューの Live）を選んでください。`-clear` で止まります。
 - `-clear` で色を消します。
@@ -72,13 +76,13 @@ cmds.ambacCheck(config="C:/ambac/examples/arm_config.json", csv="C:/ambac/result
 
 ## 動作の確認（画面なし）
 
-Maya の Python（`mayapy`）で、キットが自分の Maya で動くかを一度で確かめられます。コマンドプロンプトで：
+メニューの Self-test と同じ確認を、画面を開かずに行います。Maya の Python（`mayapy`）で、キットが自分の Maya で動くかを一度で確かめられます。コマンドプロンプトで：
 
 ```bat
-"C:\Program Files\Autodesk\Maya2025\bin\mayapy.exe" C:\ambac\ambac_maya_beta_0.0.3.dev0\tools\smoke_test.py
+"C:\Program Files\Autodesk\Maya2025\bin\mayapy.exe" C:\ambac\ambac_maya_beta_0.4\tools\smoke_test.py
 ```
 
-（`Maya2025` は自分の版に、キットの場所は展開した場所に読み替えてください。）最後の行が `SMOKE TEST: PASS` なら大丈夫です。`FAIL` のときは、出てきた文字を全部コピーして送ってください。
+（`Maya2025` は自分の版に、キットの場所は展開した場所に読み替えてください。）最後の行が `SMOKE TEST: PASS` なら大丈夫です。`FAIL` のときは、キットのフォルダにできた `ambac_report_*.txt` を送ってください（書けない場所なら、ホームフォルダにできます）。
 
 ## 設定（JSON）
 

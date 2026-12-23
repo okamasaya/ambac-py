@@ -22,15 +22,22 @@ import sys
 import maya.api.OpenMaya as om
 import maya.cmds as cmds
 
-VERSION = "0.3-beta"
+VERSION = "0.4-beta"
 
-# the kit keeps the ambac_py package in ../scripts next to this folder
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_KIT = os.path.normpath(os.path.join(_HERE, ".."))
-_SCRIPTS = os.path.join(_KIT, "scripts")
-if os.path.isdir(_SCRIPTS) and _SCRIPTS not in sys.path:
-    sys.path.insert(0, _SCRIPTS)
-EXAMPLE_CONFIG = os.path.join(_KIT, "examples", "arm_config.json").replace("\\", "/")
+_KIT = EXAMPLE_CONFIG = ""
+
+
+def _set_kit(plugin_path):
+    """Find the kit from the plugin's file or folder; ambac_py is in ../scripts next to plug-ins/."""
+    global _KIT, EXAMPLE_CONFIG
+    here = os.path.abspath(plugin_path)
+    if here.lower().endswith(".py"):
+        here = os.path.dirname(here)
+    _KIT = os.path.normpath(os.path.join(here, ".."))
+    scripts = os.path.join(_KIT, "scripts")
+    if os.path.isdir(scripts) and scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    EXAMPLE_CONFIG = os.path.join(_KIT, "examples", "arm_config.json").replace("\\", "/")
 
 CMD = "ambacCheck"
 MENU = "ambacMainMenu"
@@ -79,7 +86,7 @@ def _syntax():
     s = om.MSyntax()
     s.addFlag("-cfg", "-config", om.MSyntax.kString)
     s.addFlag("-s", "-start", om.MSyntax.kDouble)
-    s.addFlag("-e", "-end", om.MSyntax.kDouble)
+    s.addFlag("-end", "-endFrame", om.MSyntax.kDouble)      # Maya needs 4+ letters in long names, so "-end" is the short one
     s.addFlag("-csv", "-csvPath", om.MSyntax.kString)
     s.addFlag("-clr", "-clear")
     s.addFlag("-dm", "-demo")
@@ -170,6 +177,18 @@ def _menu_clear():
     cmds.ambacCheck(config=_config(), clear=True)
 
 
+def _menu_selftest():
+    if cmds.file(query=True, modified=True):
+        raise RuntimeError("保存していない変更があります。保存するか新しいシーンにしてから、もう一度選んでください")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ambac_smoke_test", os.path.join(_KIT, "tools", "smoke_test.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    ok, path = mod.run_checks(cmds)
+    cmds.confirmDialog(title="AMBAC", button=["OK"], message=(
+        ("合格 / PASS" if ok else "失敗 / FAIL") + "\n\n結果のファイル（これを送ってください）:\n" + path))
+
+
 def _menu_folder():
     path = _KIT
     if sys.platform.startswith("win"):
@@ -193,12 +212,15 @@ def _add_menu():
     cmds.menuItem(label="CSV に書き出す… / Export CSV…", command=_report(_menu_csv))
     cmds.menuItem(label="色を消す / Clear colours", command=_report(_menu_clear))
     cmds.menuItem(divider=True)
+    cmds.menuItem(label="動作を確かめて結果を保存 / Self-test", command=_report(_menu_selftest))
     cmds.menuItem(label="キットのフォルダを開く / Open kit folder", command=_report(_menu_folder))
     cmds.menuItem(label="AMBAC motion check " + VERSION, enable=False)
 
 
 def initializePlugin(obj):  # noqa: N802
-    om.MFnPlugin(obj, "AMBAC", VERSION, "Any").registerCommand(CMD, _creator, _syntax)
+    fn = om.MFnPlugin(obj, "AMBAC", VERSION, "Any")
+    _set_kit(globals().get("__file__") or fn.loadPath())   # not every Maya sets __file__ for plug-ins
+    fn.registerCommand(CMD, _creator, _syntax)
     try:
         _add_menu()
     except Exception as exc:  # the command still works without the menu

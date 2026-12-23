@@ -24,24 +24,24 @@ class Scene:
     def __init__(self):
         self.attrs, self.keys, self.joints = {}, {}, []
         self.time_unit, self.rng, self.optvars, self.plugins, self.menus = "film", [1.0, 48.0], {}, {}, []
-        self.commands = {}
+        self.commands, self.nodes, self.sizes = {}, {}, {}
 
     # units, time range
-    def currentUnit(self, query=False, time=None, angle=None):  # noqa: N802
+    def currentUnit(self, query=False, time=None, angle=None, linear=None):  # noqa: N802
         if query:
-            return self.time_unit if time else "deg"
+            return self.time_unit if time else self.linear if linear else "deg"
         if time:
             self.time_unit = time
 
-    def playbackOptions(self, query=False, minTime=None, maxTime=None, **_):  # noqa: N802, N803
+    def playbackOptions(self, query=False, minTime=None, maxTime=None, animationStartTime=None, **_):  # noqa: N802, N803
         if query:
-            return self.rng[0] if minTime else self.rng[1]
+            return self.rng[0] if minTime or animationStartTime else self.rng[1]
         self.rng = [float(minTime), float(maxTime)]
 
     # scene
     def objExists(self, name):  # noqa: N802
         node = name.split(".")[0]
-        return node in self.joints and ("." not in name or name.split(".")[1].startswith(("rotate", "over")))
+        return node in self.nodes or node in self.joints and ("." not in name or name.split(".")[1].startswith(("rotate", "over")))
 
     def select(self, clear=False):
         pass
@@ -65,10 +65,83 @@ class Scene:
             return k[-1][1]
         return self.attrs.get(plug, 0.0)
 
-    def setAttr(self, plug, value):  # noqa: N802
-        if plug.split(".")[0] not in self.joints:
+    def setAttr(self, plug, *value, type=None):  # noqa: N802
+        if plug.split(".")[0] not in [*self.joints, *self.nodes]:
             raise RuntimeError(f"No object matches name: {plug}")
-        self.attrs[plug] = value
+        assert len(value) == (3 if type == "double3" else 1)
+        for c, v in zip("XYZ", value if type else ()):
+            self.attrs[plug + c] = v
+        self.attrs[plug] = value if type else value[0]
+
+    # DAG nodes (motion import): name -> parent; positions follow Maya's rules (rotateOrder: first letter first)
+    linear, up = "cm", "y"
+
+    def upAxis(self, query=False, axis=False):  # noqa: N802
+        return self.up
+
+    def createNode(self, kind, name, parent=None):  # noqa: N802
+        while name in self.nodes or name in self.joints:
+            name += "1"
+        assert parent is None or parent in self.nodes
+        self.nodes[name] = parent
+        return name
+
+    def _poly(self, kind, sizes, constructionHistory):  # noqa: N803
+        assert constructionHistory is False and all(v > 0 for v in sizes)
+        name = self.createNode("transform", f"{kind}{len(self.nodes)}")
+        self.sizes[name] = (kind, *sizes)
+        return [name]
+
+    def polyCube(self, width, height, depth, **kw):  # noqa: N802
+        return self._poly("cube", (width, height, depth), **kw)
+
+    def polySphere(self, radius, **kw):  # noqa: N802
+        return self._poly("sphere", (radius,), **kw)
+
+    def polyCylinder(self, radius, height, axis, **kw):  # noqa: N802
+        assert axis == (0, 0, 1)
+        return self._poly("cylinder", (radius, height), **kw)
+
+    def parent(self, node, to, relative):
+        assert relative and node in self.nodes and to in self.nodes
+        self.nodes[node] = to
+        return [node]
+
+    def shadingNode(self, kind, asShader, name):  # noqa: N802, N803
+        return self.createNode(kind, name)
+
+    def sets(self, *members, name=None, forceElement=None, **_):  # noqa: N803
+        if name:
+            return self.createNode("set", name)
+        assert forceElement in self.nodes and members[0] in self.nodes
+
+    def connectAttr(self, a, b, force):  # noqa: N802
+        assert a.split(".")[0] in self.nodes and b.split(".")[0] in self.nodes
+
+    def delete(self, node):
+        for kid in [k for k, v in self.nodes.items() if v == node]:
+            self.delete(kid)
+        del self.nodes[node]
+
+    def world(self, node):
+        import numpy as np
+        M = np.eye(4)
+        while node:
+            v = {k: self.getAttr(f"{node}.{k}", time=self.now) for k in (a + c for a in ("translate", "rotate") for c in "XYZ")}
+            R = np.eye(3)
+            for ax in ("xyz", "yzx", "zxy", "xzy", "yxz", "zyx")[int(self.attrs.get(node + ".rotateOrder", 0))]:
+                a, (i, j) = np.radians(v["rotate" + ax.upper()]), {"x": (1, 2), "y": (2, 0), "z": (0, 1)}[ax]
+                T = np.eye(3)
+                T[i, i] = T[j, j] = np.cos(a)
+                T[j, i], T[i, j] = np.sin(a), -np.sin(a)
+                R = T @ R
+            L = np.eye(4)
+            L[:3, :3], L[:3, 3] = R, [v["translate" + c] for c in "XYZ"]
+            M, node = L @ M, self.nodes[node]
+        return M
+
+    def xform(self, node, query, worldSpace, translation):  # noqa: N803
+        return self.world(node)[:3, 3].tolist()
 
     # time slider and script jobs (live mode)
     now, jobs = 1.0, {}
@@ -77,7 +150,7 @@ class Scene:
     def file(self, query=False, modified=False, new=False, force=False):
         if query:
             return self.modified
-        self.joints, self.keys, self.attrs = [], {}, {}
+        self.joints, self.keys, self.attrs, self.nodes, self.sizes = [], {}, {}, {}, {}
 
     def confirmDialog(self, message, **_):  # noqa: N802
         self.dialogs += (message,)
@@ -272,7 +345,7 @@ def test_install_then_demo_gives_the_documented_result(maya):
         scene.ambacCheck(demo=True)                             # never overwrites existing joints
     _install(kit)                                               # dragging in twice is harmless
     scene.unloadPlugin("ambac_check")
-    assert scene.menus == [] and "ambacCheck" not in scene.commands
+    assert scene.menus == [] and scene.commands == {}
 
 
 def test_menu_items_run(maya):
@@ -337,6 +410,7 @@ def test_self_test_writes_a_report(maya):
     ok, path = _smoke(kit).run_checks(scene)
     text = Path(path).read_text(encoding="utf-8-sig")
     assert ok, text
+    assert "OK  motion" in text
     assert Path(path).parent == kit and EXPECT in text and "SMOKE TEST: PASS" in text
     assert not list(kit.glob("*.csv"))
     # one broken step is reported, and the later steps still run

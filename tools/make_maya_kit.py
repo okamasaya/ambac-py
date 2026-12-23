@@ -3,7 +3,7 @@ examples/, tools/smoke_test.py, README.md.
 
     python tools/make_maya_kit.py [out_dir]
 
-The testers need only Maya and numpy; nothing is pip-installed from this (private) repository.
+The testers need only Maya and numpy; nothing is pip-installed from this repository.
 """
 import re
 import shutil

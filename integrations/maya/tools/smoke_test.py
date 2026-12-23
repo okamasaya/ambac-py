@@ -5,7 +5,8 @@ In Maya: AMBAC menu > Self-test. Without the UI, run with Maya's Python (mayapy)
     "C:\\Program Files\\Autodesk\\Maya2025\\bin\\mayapy.exe" C:\\ambac\\ambac_maya_beta_x\\tools\\smoke_test.py
 
 It loads the plugin, builds the demo arm in a new scene, checks it, writes and reads the CSV and clears
-the colours. The last line is "SMOKE TEST: PASS" or "SMOKE TEST: FAIL ...". The same text is saved as
+the colours; then it imports a robot motion recorded from ROS 2 and compares the scene with the positions
+the simulator computed. The last line is "SMOKE TEST: PASS" or "SMOKE TEST: FAIL ...". The same text is saved as
 ambac_report_*.txt in the kit's folder (or the home folder if that is read-only); please send that file.
 """
 import os
@@ -93,10 +94,19 @@ def run_checks(cmds):
         cmds.ambacCheck(clear=True)
         assert cmds.getAttr("R_elbow.overrideEnabled") == 0, "colours not cleared"
 
+    def motion():
+        from ambac_py.integrations import maya_motion as mm
+        cmds.file(new=True, force=True)
+        _, info = mm.import_motion(cmds, os.path.join(KIT, "examples", "space_arm2_pitch90.json"), start=1)
+        worst = mm.verify(cmds, info)
+        assert worst < 1.0, f"the scene differs from the simulator by {worst:.3f} mm"
+        assert cmds.ambacMotion(file=os.path.join(KIT, "examples", "space_arm2_pitch90.json").replace("\\", "/"))
+        return f"frames {info['frames'][0]}-{info['frames'][1]}, up {cmds.upAxis(query=True, axis=True)}, worst {worst:.4f} mm"
+
     log("AMBAC motion check report " + time.strftime("%Y-%m-%d %H:%M"))
     log(f"OS {platform.platform()} / Python {sys.version.split()[0]}")
     for name, fn in (("Maya", maya_version), ("numpy", numpy_version), ("load", load), ("demo", demo),
-                     ("colours", colours), ("csv", csv), ("clear", clear)):
+                     ("colours", colours), ("csv", csv), ("clear", clear), ("motion", motion)):
         step(name, fn)
     log("SMOKE TEST: " + ("FAIL " + ", ".join(failed) if failed else "PASS"))
     return not failed, _save("\n".join(lines) + "\n")

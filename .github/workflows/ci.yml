@@ -37,7 +37,7 @@ jobs:
         with:
           python-version: "3.10"             # the oldest Maya we aim at (2024)
       - run: pip install numpy pytest
-      - run: PYTHONPATH=src python -m pytest -q tests/test_maya_plugin.py tests/test_motion_check.py
+      - run: PYTHONPATH=src python -m pytest -q tests/test_maya_plugin.py tests/test_maya_motion.py tests/test_motion_check.py
       - run: python tools/make_maya_kit.py dist
       - uses: actions/upload-artifact@v4
         with:

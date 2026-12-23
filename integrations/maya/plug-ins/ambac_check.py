@@ -15,6 +15,9 @@ In the Script Editor (MEL or Python):
 Joints are coloured by their worst layer over the range: green = the servo can stop it in its range,
 yellow = needs the end stop (ligament), orange = the replaceable part (fuse) slips, red = hits the hard end.
 The table (one row per frame and joint) goes to -csv; a summary is printed in the Script Editor.
+
+    ambacMotion -file "C:/tmp/yaw90.json";                              // robot motion recorded from ROS 2 -> keyframes
+    ambacMotion -file "C:/tmp/yaw90.json" -start 101 -name "try2";
 """
 import os
 import sys
@@ -22,7 +25,7 @@ import sys
 import maya.api.OpenMaya as om
 import maya.cmds as cmds
 
-VERSION = "0.4-beta"
+VERSION = "0.5-beta"
 
 _KIT = EXAMPLE_CONFIG = ""
 
@@ -39,7 +42,7 @@ def _set_kit(plugin_path):
         sys.path.insert(0, scripts)
     EXAMPLE_CONFIG = os.path.join(_KIT, "examples", "arm_config.json").replace("\\", "/")
 
-CMD = "ambacCheck"
+CMD, CMD_MOTION = "ambacCheck", "ambacMotion"
 MENU = "ambacMainMenu"
 OPTVAR = "ambacConfigPath"
 _LIVE = {"job": None, "report": None}     # live mode: the scriptJob and the report it shows
@@ -94,6 +97,30 @@ def _syntax():
     return s
 
 
+class AmbacMotion(om.MPxCommand):
+    """Import a recorded motion (ambac-motion JSON) as keyframes; returns the new top group."""
+
+    def doIt(self, args):  # noqa: N802
+        db = om.MArgDatabase(self.syntax(), args)
+        if not db.isFlagSet("-file"):
+            raise RuntimeError("ambacMotion: give the motion file, e.g. ambacMotion -file \"C:/tmp/yaw90.json\"")
+        _glue()
+        from ambac_py.integrations import maya_motion as mm
+        top, info = mm.import_motion(cmds, db.flagArgumentString("-file", 0),
+                                     start=db.flagArgumentDouble("-start", 0) if db.isFlagSet("-start") else None,
+                                     name=db.flagArgumentString("-name", 0) if db.isFlagSet("-name") else None)
+        om.MGlobal.displayInfo("ambacMotion\n" + mm.summary(info))
+        self.setResult(top)
+
+
+def _syntax_motion():
+    s = om.MSyntax()
+    s.addFlag("-f", "-file", om.MSyntax.kString)
+    s.addFlag("-s", "-start", om.MSyntax.kDouble)
+    s.addFlag("-n", "-name", om.MSyntax.kString)
+    return s
+
+
 # --- live mode: recolour on every time change from the report computed once ---
 
 def _stop_live():
@@ -122,6 +149,10 @@ def _start_live(am, report):
 
 def _creator():
     return AmbacCheck()
+
+
+def _creator_motion():
+    return AmbacMotion()
 
 
 # --- menu (interactive Maya only) ---
@@ -177,6 +208,13 @@ def _menu_clear():
     cmds.ambacCheck(config=_config(), clear=True)
 
 
+def _menu_motion():
+    got = cmds.fileDialog2(fileMode=1, caption="AMBAC: ROS 2 で記録した動きを選ぶ", fileFilter="JSON (*.json)",
+                           startingDirectory=os.path.dirname(EXAMPLE_CONFIG))
+    if got:
+        cmds.ambacMotion(file=got[0])
+
+
 def _menu_selftest():
     if cmds.file(query=True, modified=True):
         raise RuntimeError("保存していない変更があります。保存するか新しいシーンにしてから、もう一度選んでください")
@@ -212,6 +250,8 @@ def _add_menu():
     cmds.menuItem(label="CSV に書き出す… / Export CSV…", command=_report(_menu_csv))
     cmds.menuItem(label="色を消す / Clear colours", command=_report(_menu_clear))
     cmds.menuItem(divider=True)
+    cmds.menuItem(label="ROS 2 の動きを読み込む… / Import robot motion…", command=_report(_menu_motion))
+    cmds.menuItem(divider=True)
     cmds.menuItem(label="動作を確かめて結果を保存 / Self-test", command=_report(_menu_selftest))
     cmds.menuItem(label="キットのフォルダを開く / Open kit folder", command=_report(_menu_folder))
     cmds.menuItem(label="AMBAC motion check " + VERSION, enable=False)
@@ -221,6 +261,7 @@ def initializePlugin(obj):  # noqa: N802
     fn = om.MFnPlugin(obj, "AMBAC", VERSION, "Any")
     _set_kit(globals().get("__file__") or fn.loadPath())   # not every Maya sets __file__ for plug-ins
     fn.registerCommand(CMD, _creator, _syntax)
+    fn.registerCommand(CMD_MOTION, _creator_motion, _syntax_motion)
     try:
         _add_menu()
     except Exception as exc:  # the command still works without the menu
@@ -231,4 +272,6 @@ def uninitializePlugin(obj):  # noqa: N802
     _stop_live()
     if not cmds.about(batch=True) and cmds.menu(MENU, exists=True):
         cmds.deleteUI(MENU)
-    om.MFnPlugin(obj).deregisterCommand(CMD)
+    fn = om.MFnPlugin(obj)
+    fn.deregisterCommand(CMD)
+    fn.deregisterCommand(CMD_MOTION)

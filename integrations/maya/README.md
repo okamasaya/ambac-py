@@ -48,7 +48,8 @@
 | タイムラインで色を追う / Live | 一度調べたあと、タイムスライダーを動かすと、そのフレームでの判定の色に変わる（範囲の外は端のフレームの色） |
 | CSV に書き出す… | フレームごとの表を保存する |
 | 色を消す | 付けた色を消す |
-| 動作を確かめて結果を保存 / Self-test | 新しいシーンで見本を動かし、結果を `ambac_report_*.txt` に書く（保存していない変更があれば止まる） |
+| ROS 2 の動きを読み込む… / Import robot motion… | ROS 2 で記録したロボットの動きを、キーフレームにして読み込む（下の「ROS 2 の動きを読み込む」） |
+| 動作を確かめて結果を保存 / Self-test | 新しいシーンで見本と ROS 2 の動きの読み込みを試し、結果を `ambac_report_*.txt` に書く（保存していない変更があれば止まる） |
 | キットのフォルダを開く | 設定の見本や手順書のある場所を開く |
 
 Script Editor（MEL）で：
@@ -74,12 +75,32 @@ import maya.cmds as cmds
 cmds.ambacCheck(config="C:/ambac/examples/arm_config.json", csv="C:/ambac/result.csv")
 ```
 
+## ROS 2 の動きを読み込む
+
+[simulation_AMBAC](https://github.com/okamasaya/simulation_AMBAC) の ROS 2 シミュレーターで動かしたロボットの動きを、Maya のキーフレームにします。
+
+1. ROS 2 の側で記録します（手順は simulation_AMBAC の `docs/49_ros2_to_maya.md`）。JSON のファイルが 1 つできます。
+2. Maya で **AMBAC > ROS 2 の動きを読み込む…** を選び、その JSON を選びます。
+   見本は `examples/space_arm2_pitch90.json`（宇宙に浮いた、腕 2 本のロボットが、腕を回して体の向きを 90° 変える 14 秒）です。
+3. 再生します。色は、3D の画面をクリックして `6` キーを押すと見えます。小さくて見えないときは `F` キーで寄ります。
+
+```mel
+ambacMotion -file "C:/ambac/yaw90.json";
+ambacMotion -file "C:/ambac/yaw90.json" -start 101 -name "try2";
+```
+
+- 箱・球・円柱でできたロボットが、新しいグループ 1 つの下にできます。シーンにあるものは変えません。もう一度読み込むと、名前に番号の付いた別のグループが横に並びます。
+- 消すときは、一番上のグループを消してください（色のマテリアルは残ります）。
+- キーは、体の `translate`・`rotate` と、関節ごとの `rotate` 1 つに、1 コマずつ打ちます。どの関節がどのチャンネルかは、Script Editor に出ます。関節の軸の向きによって、ROS 2 の角度と符号が逆のことがあります。
+- 1 秒のコマ数・長さの単位・上の向き（Y か Z）は、読み込んだときのシーンに合わせます。先に決めてから読み込んでください。後からコマ数を変えたときは、読み込み直すのが確実です。
+- `-start` を省くと、再生範囲の始めから入ります。動きが入りきらないときは、再生範囲が広がります。
+
 ## 動作の確認（画面なし）
 
 メニューの Self-test と同じ確認を、画面を開かずに行います。Maya の Python（`mayapy`）で、キットが自分の Maya で動くかを一度で確かめられます。コマンドプロンプトで：
 
 ```bat
-"C:\Program Files\Autodesk\Maya2025\bin\mayapy.exe" C:\ambac\ambac_maya_beta_0.4\tools\smoke_test.py
+"C:\Program Files\Autodesk\Maya2025\bin\mayapy.exe" C:\ambac\ambac_maya_beta_0.5\tools\smoke_test.py
 ```
 
 （`Maya2025` は自分の版に、キットの場所は展開した場所に読み替えてください。）最後の行が `SMOKE TEST: PASS` なら大丈夫です。`FAIL` のときは、キットのフォルダにできた `ambac_report_*.txt` を送ってください（書けない場所なら、ホームフォルダにできます）。

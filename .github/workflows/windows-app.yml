@@ -1,8 +1,9 @@
 name: windows-app
 
 # Windows draft of the pose app (Godot, simulation_AMBAC apps/ambac-app) with this backend frozen inside:
-# one zip that runs without Python. Built here because this repository is private: the zip holds the
-# compiled backend, so it is kept as a private workflow artifact, never published.
+# one zip that runs without Python. This repository is public, so the zip (it holds the
+# compiled backend) can be downloaded by anyone signed in to GitHub while the artifact exists. It is a
+# draft, not a release: download it, then delete the artifact.
 # The app comes from okamasaya/simulation_AMBAC (public): the branch of the same name as this run's
 # branch when it exists there, else the ref given by hand, else main.
 
